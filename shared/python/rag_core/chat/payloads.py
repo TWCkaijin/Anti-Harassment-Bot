@@ -13,6 +13,7 @@ from rag_core.chat.models import (
     ClarificationV4,
     ReasoningEntry,
 )
+from rag_core.core.anonymizer import anonymize, mask_spans
 from rag_core.core.case_context import (
     MAX_CONTEXT_REVISION,
     SummaryUpdate,
@@ -106,6 +107,30 @@ def public_reasoning_entries(values) -> list[dict]:
     return entries
 
 
+def masked_pii_types(req_obj: ChatRequest | None, was_anonymized: bool) -> list[str]:
+    """Name the identifier kinds masked in this turn; never echo the values."""
+    if not was_anonymized or req_obj is None:
+        return []
+    texts = [req_obj.message]
+    if req_obj.case_context is not None:
+        texts.append(getattr(req_obj.case_context, "summary", "") or "")
+    kinds: set[str] = set()
+    for text in texts:
+        if isinstance(text, str) and text:
+            kinds.update(anonymize(text).detected_types)
+    return sorted(kinds)
+
+
+def masked_pii(req_obj: ChatRequest | None, was_anonymized: bool) -> list[dict]:
+    """Where this turn's message was masked: type and code-point span, no values."""
+    if not was_anonymized or req_obj is None or not req_obj.message:
+        return []
+    return [
+        {"type": kind, "start": start, "end": end}
+        for kind, start, end in mask_spans(req_obj.message)
+    ]
+
+
 def response_payload(
     result: AgentResult,
     session_id: str,
@@ -136,6 +161,8 @@ def response_payload(
         "session_id": session_id,
         "turn_id": session_id,
         "anonymized": was_anonymized,
+        "masked_pii_types": masked_pii_types(req_obj, was_anonymized),
+        "masked_pii": masked_pii(req_obj, was_anonymized),
         "rag_used": {"status": result.rag_used, "sources": result.sources or []},
         "emotion": structured_response.emotion,
         "emotion_color": structured_response.emotion_color,
@@ -227,6 +254,8 @@ def gate_refusal_payload(
         "session_id": session_id,
         "turn_id": session_id,
         "anonymized": was_anonymized,
+        "masked_pii_types": masked_pii_types(req_obj, was_anonymized),
+        "masked_pii": masked_pii(req_obj, was_anonymized),
         "rag_used": {"status": False, "sources": []},
         "emotion": "中性",
         "emotion_color": "gray",

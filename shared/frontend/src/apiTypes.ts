@@ -64,10 +64,16 @@ export interface DebugToolCall {
   result_count: number;
 }
 
+export interface MaskedPiiSpan { type: string; start: number; end: number }
+
 export interface ChatResponse {
   reply: string;
   session_id: string;
   anonymized: boolean;
+  /** Kinds of identifiers the backend masked this turn (never the values). */
+  masked_pii_types?: string[];
+  /** Where this turn's message was masked (Unicode code-point offsets); never the values. */
+  masked_pii?: MaskedPiiSpan[];
   rag_used: RagInfo;
   emotion?: string;
   emotion_color?: string;

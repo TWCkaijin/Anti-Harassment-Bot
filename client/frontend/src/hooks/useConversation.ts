@@ -573,6 +573,8 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
           content: response.reply,
           timestamp: assistantTimestamp,
           anonymized: response.anonymized,
+          maskedPii: Array.isArray(response.masked_pii) ? response.masked_pii.filter(item => item && typeof item.type === "string" && Number.isSafeInteger(item.start) && Number.isSafeInteger(item.end) && item.start >= 0 && item.end > item.start).map(({ type, start, end }) => ({ type, start, end })) : undefined,
+          maskedPiiTypes: Array.isArray(response.masked_pii_types) ? response.masked_pii_types.filter(kind => typeof kind === "string") : undefined,
           ragUsed: response.rag_used,
           suggestedReplies: response.suggested_replies,
           actionButtons: response.action_buttons,

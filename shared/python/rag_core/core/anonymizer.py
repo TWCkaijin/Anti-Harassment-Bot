@@ -152,3 +152,17 @@ def anonymize(text: str, rules: list[PIIRule] | None = None) -> AnonymizationRes
         anonymized=result,
         detected_types=detected,
     )
+
+
+def mask_spans(text: str, rules: list[PIIRule] | None = None) -> list[tuple[str, int, int]]:
+    """Positions (code-point offsets) that anonymize() would mask; never the values."""
+    spans: list[tuple[str, int, int]] = []
+    for rule in rules if rules is not None else _RULES:
+        for match in rule.pattern.finditer(text):
+            if rule.should_mask is not None and not rule.should_mask(match, text):
+                continue
+            start, end = match.span()
+            if any(start < e and s < end for _, s, e in spans):
+                continue
+            spans.append((rule.name, start, end))
+    return sorted(spans, key=lambda span: span[1])

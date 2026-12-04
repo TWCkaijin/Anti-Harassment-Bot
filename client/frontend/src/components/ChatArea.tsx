@@ -41,6 +41,23 @@ interface ChatAreaProps {
   onClarificationDraftChange?: (messageId: string, draft: ClarificationDraft) => void;
 }
 
+/** Read masked text back out of the locally stored user message; the server sends positions only. */
+function maskedValues(messages: ConversationMessage[]) {
+  const found = new Map<string, { type: string; value: string }>();
+  messages.forEach((message, index) => {
+    if (!message.anonymized || message.superseded || !message.maskedPii?.length) return;
+    const sent = messages.slice(0, index).reverse().find(item => item.role === "user");
+    if (!sent) return;
+    const chars = Array.from(sent.content);
+    for (const { type, start, end } of message.maskedPii) {
+      if (end > chars.length) continue;
+      const value = chars.slice(start, end).join("");
+      if (value) found.set(`${type}\u0000${value}`, { type, value });
+    }
+  });
+  return [...found.values()];
+}
+
 export default function ChatArea({
   messages,
   isLoading,
@@ -84,6 +101,14 @@ export default function ChatArea({
   const sendingDisabled = connected !== true || summaryRequiresConnection || storageIssue === "changed";
 
   const hasMessages = messages.length > 0;
+  const maskedMessages = messages.filter(message => message.anonymized && !message.superseded);
+  const maskedPii = maskedMessages.length > 0
+    ? {
+      count: maskedMessages.length,
+      kinds: [...new Set(maskedMessages.flatMap(message => message.maskedPiiTypes ?? []))],
+      items: maskedValues(messages),
+    }
+    : undefined;
   const summaryMessageId = [...messages].reverse().find(message => message.role === "assistant" && !message.superseded && !message.isError && !message.isCancelled)?.id;
   const latestMessage = messages.at(-1);
   const replyPrompt =
@@ -161,7 +186,7 @@ export default function ChatArea({
       <div className="conversation-workspace flex min-h-0 flex-1 flex-col">
         {storageIssue && <p role="alert" className="border-b border-error/20 bg-error-container/20 px-6 py-3 text-xs text-error">{storageIssue === "migration" ? t.storageMigration : storageIssue === "future" ? t.storageFuture : storageIssue === "invalid" ? t.storageInvalid : storageIssue === "changed" ? t.storageChanged : t.storageUnavailable}</p>}
         {summaryRequiresConnection && <p role="status" className="border-b border-outline/20 bg-surface-container-low px-6 py-3 text-xs">{connected === null ? t.summaryCheckingConnection : t.summaryConnectionFailed}</p>}
-        {summaryOpen && caseFacts && onSaveCaseFacts && <CaseSummary context={caseFacts} onSave={onSaveCaseFacts} onStartEdit={onStop} onClose={() => setSummaryOpen(false)} canRegenerate={canRegenerate} />}
+        {summaryOpen && caseFacts && onSaveCaseFacts && <CaseSummary context={caseFacts} maskedPii={maskedPii} onSave={onSaveCaseFacts} onStartEdit={onStop} onClose={() => setSummaryOpen(false)} canRegenerate={canRegenerate} />}
 
         {/* 訊息區域 */}
         <section className="min-h-0 flex-1 overflow-y-auto chat-scrollbar hero-mesh-gradient flex flex-col">

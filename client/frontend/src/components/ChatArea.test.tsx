@@ -477,3 +477,15 @@ it("returns summary focus to the replacement control when saving supersedes the 
   expect(avatarTrigger).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "查看目前摘要" })).toHaveFocus();
 });
+
+it("reads masked text from the stored user message using code-point positions", () => {
+  // The emoji is one code point (two UTF-16 units), matching the server's offsets.
+  const user: ConversationMessage = { id: "u-mask", role: "user", content: "😢 打 0912345678", timestamp: 1 };
+  const reply = assistantMessage({ id: "a-mask", interactionMode: "answer", clarifyingQuestions: [], actionButtons: [], anonymized: true, maskedPiiTypes: ["taiwan_mobile"], maskedPii: [{ type: "taiwan_mobile", start: 4, end: 14 }, { type: "email", start: 40, end: 50 }] });
+  render(<I18nProvider><ChatArea messages={[user, reply]} caseFacts={{ schema_version: 3, revision: 1, facts: {}, summary: "摘要", summary_origin: "model" }} onSaveCaseFacts={vi.fn()} onSend={vi.fn()} onOpenSidebar={vi.fn()} onStop={vi.fn()} isLoading={false} backendConnected /></I18nProvider>);
+  fireEvent.click(screen.getAllByRole("button", { name: "查看目前摘要" })[0]);
+  const section = screen.getByRole("region", { name: "已遮罩的個人資訊訊息" });
+  const rows = within(section).getAllByRole("listitem");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveTextContent("0912345678手機號碼");
+});

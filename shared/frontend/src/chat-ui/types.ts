@@ -26,6 +26,9 @@ export interface ConversationMessage {
   content: string;
   timestamp: number;
   anonymized?: boolean;
+  maskedPiiTypes?: string[];
+  /** Spans in the preceding user message (code-point offsets). */
+  maskedPii?: { type: string; start: number; end: number }[];
   ragUsed?: RagInfo;
   isError?: boolean;
   isCancelled?: boolean;

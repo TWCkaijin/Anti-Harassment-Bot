@@ -59,3 +59,20 @@ it("lets a user shorten an oversized legacy summary while preserving the full in
   fireEvent.click(screen.getByRole("button", { name: "儲存摘要" }));
   expect(save).toHaveBeenCalledWith(expect.objectContaining({ schema_version: 3, summary: "使用者確認的必要摘要", summary_origin: "user" }), false);
 });
+
+it("lists masked identifier kinds only when the backend masked something", () => {
+  const { rerender } = render(<I18nProvider><CaseSummary context={context} onSave={vi.fn()} onClose={vi.fn()} /></I18nProvider>);
+  expect(screen.queryByRole("region", { name: "已遮罩的個人資訊訊息" })).not.toBeInTheDocument();
+  rerender(<I18nProvider><CaseSummary context={context} onSave={vi.fn()} onClose={vi.fn()} maskedPii={{ count: 2, kinds: ["taiwan_mobile", "unknown_rule"] }} /></I18nProvider>);
+  expect(screen.getByRole("region", { name: "已遮罩的個人資訊訊息" })).toBeVisible();
+  expect(screen.getByText("手機號碼")).toBeVisible();
+  expect(screen.getByText("其他識別資訊")).toBeVisible();
+  expect(screen.getByText("共 2 則訊息含遮罩資訊")).toBeVisible();
+});
+
+it("shows each masked value followed by its category", () => {
+  render(<I18nProvider><CaseSummary context={context} onSave={vi.fn()} onClose={vi.fn()} maskedPii={{ count: 1, kinds: ["taiwan_mobile", "email"], items: [{ type: "taiwan_mobile", value: "0912345678" }, { type: "email", value: "a@b.com" }] }} /></I18nProvider>);
+  const rows = screen.getAllByRole("listitem");
+  expect(rows[0]).toHaveTextContent("0912345678手機號碼");
+  expect(rows[1]).toHaveTextContent("a@b.com電子郵件");
+});
