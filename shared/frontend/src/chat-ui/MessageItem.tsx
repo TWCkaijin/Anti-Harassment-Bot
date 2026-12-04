@@ -246,9 +246,9 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
           <div aria-label={t.chatReplyContent} className="space-y-4">
             {replyAnswers.map(({ question, answer }, index) => (
               <div key={index} className="space-y-2.5">
-                <blockquote aria-label={t.chatRepliedQuestion} className="border-l-2 border-white/30 pl-3 text-xs leading-relaxed text-white/65">
-                  <span className="mb-1 flex items-center gap-1 text-[0.625rem] font-medium">
-                    <span aria-hidden="true"><MaterialIcon icon="reply" size={14} /></span>{t.chatReplyLabel}
+                <blockquote aria-label={t.chatRepliedQuestion} className="rounded-r-lg border-l-2 border-on-surface/20 bg-secondary-fixed px-3 py-2 text-xs leading-relaxed text-on-surface/60">
+                  <span className="mb-1 flex items-center gap-1 text-[0.625rem] font-medium text-on-surface/45">
+                    <span aria-hidden="true"><MaterialIcon icon="format_quote" size={14} /></span>{t.chatReplyLabel}
                   </span>
                   <p className="whitespace-pre-wrap break-words">{question}</p>
                 </blockquote>

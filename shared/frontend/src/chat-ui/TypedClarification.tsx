@@ -58,7 +58,7 @@ export default function TypedClarification({ clarification, revision, isLoading,
     }
   };
   return <section className="my-3 overflow-hidden rounded-2xl border border-primary/20 bg-white shadow-sm" aria-label={t.clarificationTitle}>
-    <div className="flex items-center justify-between gap-3 border-b border-primary/10 px-4 py-2">
+    <div className="flex min-h-11 items-center justify-between gap-3 border-b border-primary/10 px-4 py-1">
       <p className="min-w-0 text-xs leading-relaxed text-on-surface/65">{t.clarificationTitle}</p>
       <HideOptionsButton onHide={onHide} label={t.clarificationHide} />
     </div>

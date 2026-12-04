@@ -133,7 +133,7 @@ export default function FollowUpPanel({
 
   return (
     <section aria-labelledby={`${panelId}-heading`} aria-busy={isStreaming} onKeyDown={handlePanelKeyDown} className="my-3 overflow-hidden rounded-2xl border border-primary/15 bg-white/95 shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-primary/10 px-4 py-2">
+      <div className="flex min-h-11 items-center justify-between gap-3 border-b border-primary/10 px-4 py-1">
         <h2 id={`${panelId}-heading`} className="text-sm font-semibold text-on-surface">{heading}</h2>
         <div className="flex shrink-0 items-center gap-2">
           {groups.length > 1 && <span className="text-xs tabular-nums text-on-surface/50" aria-live="polite">{groupIndex + 1} / {groups.length} 題</span>}
