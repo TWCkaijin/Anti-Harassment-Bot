@@ -4,7 +4,7 @@
  * 後端不保存任何對話，所有歷史由前端管理並在每次請求時傳送。
  */
 import { createChatMetrics } from "../services/chatMetrics";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -16,6 +16,7 @@ import {
   type ChatProgress,
   type ChatResponse,
   type ChatRequest,
+  type ResponseLanguage,
   type CaseContext,
   type FactUpdate,
   type AnalysisEntry,
@@ -101,7 +102,10 @@ function delay(milliseconds: number, signal: AbortSignal): Promise<void> {
 
 // ── Hook ─────────────────────────────────────────────────────────────────
 
-export function useConversation(sessionId?: string, confirmPrivacyBeforeSending = false) {
+export function useConversation(sessionId?: string, confirmPrivacyBeforeSending = false, responseLanguage: ResponseLanguage = "zh-TW") {
+  // Read at send time, so switching the interface language applies to the next message.
+  const responseLanguageRef = useRef(responseLanguage);
+  useLayoutEffect(() => { responseLanguageRef.current = responseLanguage; }, [responseLanguage]);
   const [initialState] = useState(() => {
     const storage = loadConversationStorage();
     const loaded = storage.sessions;
@@ -382,6 +386,7 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
       const candidate = createChatRequest(historyAfterEdit.filter(message => !message.superseded && message.requestKind !== "regeneration"), normalizedUserInput, imageBase64);
       candidate.case_context = structuredClone(caseContext);
       if (regenerationOriginId) candidate.regenerate_from_summary = true;
+      candidate.response_language = responseLanguageRef.current;
       if (typedAnswer) candidate.clarification_answer = typedAnswer;
 
       let request: ChatRequest;
@@ -567,7 +572,7 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
         if (wasRetracted) {
           // A denied turn may only leave the replacement refusal. Do not retain
           // earlier guidance, retrieval, analysis, or proposed case updates.
-          commitAssistant({ id: assistantId, role: "assistant", content: response.reply, timestamp: assistantTimestamp });
+          commitAssistant({ id: assistantId, role: "assistant", content: response.reply, timestamp: assistantTimestamp, debugGateReviews: response.debug_gate_reviews });
           metrics.finish("success");
           return true;
         }
@@ -585,6 +590,7 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
           interactionMode: response.interaction_mode,
           clarifyingQuestions: response.clarifying_questions,
           debugToolCalls: response.debug_tool_calls,
+          debugGateReviews: response.debug_gate_reviews,
           contractVersion: response.contract_version,
           clarification: response.clarification,
           analysis: response.analysis,
@@ -602,7 +608,9 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
         }
         metrics.finish("error", undefined, err instanceof ApiError ? err.status : undefined);
         const errorMsg = err instanceof ApiError
-          ? err.code === "review_unavailable" ? "內容審查暫時無法完成，請重試。" : `服務暫時無法使用：${err.debugMessage ?? err.detail ?? err.message}`
+          ? err.code === "review_unavailable"
+            // Developer mode adds the Gate's stage, confidence and threshold; never request text.
+            ? `內容審查暫時無法完成，請重試。${err.debugMessage ? `\n\n開發者資訊：${err.debugMessage}` : ""}` : `服務暫時無法使用：${err.debugMessage ?? err.detail ?? err.message}`
           : "網路連線失敗，請稍後再試";
         setError(errorMsg);
         commitAssistant({

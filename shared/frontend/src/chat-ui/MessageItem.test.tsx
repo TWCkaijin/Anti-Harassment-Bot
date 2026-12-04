@@ -350,3 +350,20 @@ it("keeps an unverified historical law link as text even when it uses an officia
   expect(screen.getByText("法規資料", { exact: false })).toBeVisible();
   expect(screen.queryByRole("link", { name: "法規資料" })).not.toBeInTheDocument();
 });
+
+it("shows developer-mode Gate confidence and threshold, including on a refusal", () => {
+  renderMessage({
+    ...base, role: "assistant", content: "抱歉，本服務無法協助規避或對抗法律。",
+    debugGateReviews: [
+      { stage: "pre", decision: "deny", reason_code: "legal_evasion", probability: 0.69, threshold: 0.5, duration_ms: 340 },
+      { stage: "post", failure_type: "GateBelowThreshold", leaning: "out_of_scope", probability: 0.52, threshold: 0.7 },
+    ],
+  });
+  expect(screen.getByText(/事前審查 · 拒絕（規避法律） · 信心 69% \/ 門檻 50% · 340 ms/)).toBeVisible();
+  expect(screen.getByText(/事後審查 · 信心不足，視為拒絕（範圍外） · 信心 52% \/ 門檻 70%/)).toBeVisible();
+});
+
+it("shows no Gate block outside developer mode", () => {
+  renderMessage({ ...base, role: "assistant", content: "回答" });
+  expect(screen.queryByText(/內容審查（Gate）/)).not.toBeInTheDocument();
+});

@@ -24,7 +24,7 @@ const AdminChatTest = lazy(() => import("./AdminChatTest"));
 import AdminBatchPrediction from "./AdminBatchPrediction";
 const maskingLabEnabled = import.meta.env.MODE === "preview" || import.meta.env.DEV;
 const MaskingValidation = maskingLabEnabled ? lazy(() => import("../masking-lab/ValidationPage")) : null;
-import PromptSettings from "./PromptSettings";
+import PromptSettings, { type PromptSection } from "./PromptSettings";
 import SkillsSettings from "./SkillsSettings";
 import SystemSettings from "./SystemSettings";
 import { DEFAULT_PIPELINE } from "@rag/shared/pipeline";
@@ -101,6 +101,7 @@ const tabs: Array<{ id: AdminTab; label: string; icon: string }> = [
 
 export default function AdminPanel({ session, onLogout, unlocked = true }: AdminPanelProps) {
   const verifiedCsrf = session.csrf_token;
+  const [promptSection, setPromptSection] = useState<PromptSection>("agent");
   const [activeTab, setActiveTab] = useState<AdminTab>(() => window.location.hash === "#rerank" ? "rerank" : maskingLabEnabled && window.location.hash === "#masking" ? "masking" : "system");
   const settingsScrollRef = useRef<HTMLDivElement>(null);
   const [rerankVisited, setRerankVisited] = useState(() => window.location.hash === "#rerank");
@@ -357,6 +358,7 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
 
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
           <nav
+            aria-label="管理功能"
             className={`flex w-full shrink-0 flex-col border-b border-outline/15 bg-surface-container-low p-3 sm:w-44 sm:border-r sm:border-b-0 ${
               (activeTab === "test" || activeTab === "rerank") ? "max-sm:overflow-x-auto" : ""
             }`}
@@ -454,12 +456,12 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
                 csrfToken={verifiedCsrf}
                 config={config}
                 savedMaintenanceMessage={lastLoadedConfig?.maintenance_message}
-                onOpenGatePrompts={() => setActiveTab("prompts")}
+                onOpenGatePrompts={() => { setPromptSection("gate"); setActiveTab("prompts"); }}
                 onChange={setConfig}
               />
             )}
             {activeTab === "prompts" && lastLoadedConfig && (
-              <PromptSettings config={config} onChange={setConfig} />
+              <PromptSettings key={promptSection} config={config} onChange={setConfig} initialSection={promptSection} />
             )}
             {activeTab === "skills" && skillsLoaded && (
               <SkillsSettings

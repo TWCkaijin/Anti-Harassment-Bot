@@ -218,6 +218,15 @@ describe("manual conversation privacy review", () => {
     expect(sendChat).toHaveBeenCalledOnce();
   });
 
+  it("shows the developer-mode Gate explanation under the review failure", async () => {
+    vi.mocked(sendChat).mockRejectedValue(new ApiError(503, "審查失敗", "內容審查暫時無法完成，請重試", true, "事前審查（使用者輸入）：m 判斷信心 52%，低於門檻 70%（傾向：允許）。", "review_unavailable"));
+    const { result } = renderHook(() => useConversation("gate-debug"));
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await result.current.sendMessage("合成問題"); });
+    expect(result.current.messages.at(-1)).toMatchObject({ isError: true, content: "內容審查暫時無法完成，請重試。\n\n開發者資訊：事前審查（使用者輸入）：m 判斷信心 52%，低於門檻 70%（傾向：允許）。" });
+    expect(sendChat).toHaveBeenCalledOnce();
+  });
+
   it("cancels review when another tab changes storage and does not overwrite that tab", async () => {
     const { result } = renderHook(() => useConversation("cross-tab", true));
     await act(async () => { await Promise.resolve(); });

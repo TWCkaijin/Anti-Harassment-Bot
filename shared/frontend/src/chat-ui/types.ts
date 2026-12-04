@@ -7,6 +7,7 @@ import type {
   Clarification,
   ClarificationAnswer,
   DebugToolCall,
+  DebugGateReview,
   RagInfo,
   ReasoningEntry,
 } from "../api";
@@ -44,6 +45,7 @@ export interface ConversationMessage {
   interactionMode?: "answer" | "clarify";
   clarifyingQuestions?: string[];
   debugToolCalls?: DebugToolCall[];
+  debugGateReviews?: DebugGateReview[];
   imageUrl?: string; // 圖片預覽網址 (僅 frontend 顯示用)
   replyContext?: ReplyContext;
   clarification?: Clarification | null;
