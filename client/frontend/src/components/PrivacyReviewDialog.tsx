@@ -78,7 +78,7 @@ export default function PrivacyReviewDialog({ initialDraft, onConfirm, onCancel 
   };
 
   return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6" onKeyDown={keepFocus}>
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="privacy-review-title" aria-describedby="privacy-review-description" className="flex max-h-[94dvh] w-full max-w-3xl flex-col rounded-2xl bg-white text-on-surface shadow-2xl">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="privacy-review-title" aria-describedby="privacy-review-description" className="flex max-h-[94dvh] w-full max-w-3xl flex-col rounded-2xl bg-surface text-on-surface shadow-2xl">
       <div className="shrink-0 border-b border-outline/15 px-5 py-4">
         <h2 id="privacy-review-title" className="text-lg font-bold">送出前檢查隱私內容</h2>
         <p id="privacy-review-description" className="mt-1 text-sm text-on-surface/70">以下是即將送給服務的完整文字。請逐項檢查、直接修改或加入要隱藏的詞，再按確認送出。</p>
@@ -108,7 +108,7 @@ export default function PrivacyReviewDialog({ initialDraft, onConfirm, onCancel 
       </div>
       <div className="flex shrink-0 justify-end gap-3 border-t border-outline/15 px-5 py-4">
         <button type="button" onClick={onCancel} className="rounded-lg border border-outline/30 px-4 py-2 text-sm">取消</button>
-        <button type="button" onClick={confirm} disabled={terms !== appliedTerms || Boolean(draft.request.image_base64)} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">確認並送出</button>
+        <button type="button" onClick={confirm} disabled={terms !== appliedTerms || Boolean(draft.request.image_base64)} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary disabled:opacity-50">確認並送出</button>
       </div>
     </div>
   </div>;

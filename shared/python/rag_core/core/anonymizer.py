@@ -66,7 +66,9 @@ _RULES: list[PIIRule] = [
     ),
     PIIRule(
         name="taiwan_phone",
-        pattern=re.compile(r"\(0\d{1,2}\)\s?\d{3,4}[-\s]\d{4}(?![A-Za-z0-9])"),
+        pattern=re.compile(
+            r"(?<![A-Za-z0-9])(?:\(0[2-8]\d?\)\s*|0[2-8]\d?[-\s]?)\d{3,4}[-\s]?\d{4}(?![A-Za-z0-9])"
+        ),
         replacement="[電話號碼]",
     ),
     PIIRule(
