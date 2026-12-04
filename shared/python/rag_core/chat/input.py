@@ -96,6 +96,7 @@ def prepare_agent_input(
         if req_obj.clarification_answer
         else None,
         regenerate_from_summary=req_obj.regenerate_from_summary,
+        response_language=req_obj.response_language,
     )
     if req_obj.clarification_answer:
         issued = validate_clarification_answer(

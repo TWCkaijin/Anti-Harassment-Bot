@@ -14,7 +14,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("browser-only payload privacy", () => {
   it.each([
-    "0912-345-678", "+886 912 345 678", "０９１２３４５６７８", "0912\u200b345678", "(02) 2345-6789", "02-2345-6789",
+    "0912-345-678", "+886 912 345 678", "０９１２３４５６７８", "0912\u200b345678", "(02) 2345-6789", "02-2345-6789", "026657896",
     "sample@example.test", "A123456789", "a123456789", "AB12345678", "4111 1111 1111 1111", "2001:db8::1", "192.168.1.7",
   ])("removes format-identifiable content locally: %s", value => {
     const draft = createPrivacyDraft(base(`聯絡方式 ${value}`));
@@ -47,6 +47,11 @@ describe("browser-only payload privacy", () => {
     expect(body).not.toContain("合成甲"); expect(body).not.toContain("虛構公司");
     expect(body.match(/已隱藏資訊1/g)).toHaveLength(3);
     expect(body).not.toContain("hiddenTerms");
+  });
+  it("keeps a supported reply language and rejects anything else", () => {
+    const body = reviewedRequestBody(approvePrivacyDraft(createPrivacyDraft({ ...base(), response_language: "en" })));
+    expect(JSON.parse(body).response_language).toBe("en");
+    expect(() => createPrivacyDraft({ ...base(), response_language: "ja" } as unknown as ChatRequest)).toThrow();
   });
   it("rejects mutable copies and forged preparation records", () => {
     const edited = createPrivacyDraft(base("請聯絡 sample@example.test"));

@@ -1817,3 +1817,68 @@ def test_law_metadata_with_wrong_article_number_has_no_clickable_source():
         "source_url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=13",
     }
     assert v4.verified_law_url(source) is None
+
+
+async def test_english_interface_adds_reply_language_instruction_only_when_asked():
+    agent = agent_for([response(plan()), response(plan())])
+    await run(agent)
+    await run(agent, response_language="en")
+    chinese, english = (call["messages"] for call in agent.client.chat.completions.calls)
+    instruction = v4.RESPONSE_LANGUAGE_INSTRUCTIONS["en"]
+    assert all(message["content"] != instruction for message in chinese)
+    assert {"role": "system", "content": instruction} in english
+    assert "verbatim" in instruction
+
+
+async def test_english_interface_gets_english_fixed_reply():
+    agent = agent_for([])
+    result = await run(agent, user_message=CONTEXTLESS_SOURCE_REQUEST, response_language="en")
+    payload = json.loads(result.reply)
+    assert payload["reply"] == v4.FIXED_REPLY_TEXT["en"]["missing_prior_judgment"]
+    assert payload["suggested_replies"] == v4.FIXED_REPLY_TEXT["en"]["missing_prior_suggestions"]
+    assert agent.client.chat.completions.calls == []
+
+
+async def test_unknown_response_language_is_rejected():
+    with pytest.raises(AgentContractError):
+        await run(agent_for([]), response_language="ja")
+
+
+def test_english_clarification_is_valid_only_for_the_english_interface():
+    draft = {
+        "question": "Where did this take place?",
+        "reason": "The location affects the next step.",
+        "options": [{"label": "Workplace", "value": "Workplace"}],
+        "selection_mode": "single",
+        "max_selections": 1,
+    }
+    english = {"response_language": "en"}
+    assert v4.QuestionV4.model_validate(draft, context=english).question == draft["question"]
+    with pytest.raises(ValueError, match="written in Chinese"):
+        v4.QuestionV4.model_validate(draft)
+    with pytest.raises(ValueError, match="must contain words"):
+        v4.QuestionV4.model_validate({**draft, "reason": "123"}, context=english)
+
+
+@pytest.mark.parametrize("intent", ["support", "legal_direction"])
+async def test_model_written_other_option_is_dropped_instead_of_failing_the_reply(intent):
+    question = role_question("你")
+    question["options"] = [
+        {"label": "職場性騷擾", "value": "職場性騷擾"},
+        {"label": "其他（請說明）", "value": "其他"},
+    ]
+    value = {
+        **clarification_plan(),
+        "understanding": understanding(intent=intent, sufficient=False),
+        "question": question,
+    }
+    diagnostics = {}
+    result = await run(agent_for([response(value)]), diagnostics=diagnostics)
+    options = result.guidance["clarification"]["options"]
+    assert [option["value"] for option in options] == ["職場性騷擾"]
+    assert {
+        "stage": "understanding",
+        "field": "question.options",
+        "reason": "reserved_option",
+        "action": "discarded",
+    } in diagnostics["metadata_validation"]

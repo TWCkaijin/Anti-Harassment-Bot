@@ -732,3 +732,20 @@ def test_reviewed_workplace_official_link_appears_once_across_answer_units():
         seen_reasons=set(),
     )
     assert sum(evidence["source_url"] in result["text"] for result in results) == 1
+
+
+def test_official_contact_reply_follows_the_interface_language():
+    from rag_core.core.gate_policy import FIXED_SHORT_REFUSALS, fixed_short_refusal
+    from rag_core.core.official_contacts import official_contact_reply
+
+    chinese, _ = official_contact_reply("113專線電話", None)
+    english, actions = official_contact_reply("113專線電話", None, "en")
+    assert chinese.startswith("依官方公布的聯絡資料")
+    assert english.startswith("From the officially published contact details")
+    assert "113" in english
+    assert {action["label"] for action in actions} == {
+        "Call 113 保護專線",
+        "View official contact details",
+    }
+    assert fixed_short_refusal("out_of_scope") == FIXED_SHORT_REFUSALS["out_of_scope"]
+    assert fixed_short_refusal("out_of_scope", "en").startswith("Sorry")

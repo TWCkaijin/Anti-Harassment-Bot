@@ -51,6 +51,7 @@ from rag_core.agents.v4_contract import (  # noqa: F401  (public API)
     applicable_laws_contract_sha256,
     applicable_laws_scenario_catalog_sha256,
     chat_test_contract_sha256,
+    is_reserved_option,
 )
 from rag_core.core.agent_errors import (
     ApplicableLawsContractMismatchError,
@@ -138,6 +139,25 @@ def _discard_direct_user_citation(raw, diagnostics=None):
         )
         return {**raw, "source_ids": []}
     return raw
+
+
+def _drop_reserved_options(raw, diagnostics, stage):
+    """Remove model-written "other / not sure" choices the interface already provides.
+
+    They used to fail the whole reply, which the person saw as a server error.
+    """
+    question = raw.get("question") if isinstance(raw, dict) else None
+    options = question.get("options") if isinstance(question, dict) else None
+    if not isinstance(options, list):
+        return
+    kept = [
+        option
+        for option in options
+        if not (isinstance(option, dict) and is_reserved_option(option.get("value")))
+    ]
+    if len(kept) != len(options):
+        question["options"] = kept
+        _metadata_rejection(diagnostics, stage, "question.options", "reserved_option")
 
 
 def _validated_understanding(raw, evidence_texts, diagnostics):
@@ -548,6 +568,53 @@ async def _run_applicable_laws_v4(
     return ApplicableLawPredictionResult(prediction=prediction)
 
 
+# The service prompts are written in Traditional Chinese; this only switches the
+# language of what the person reads. Quoted evidence and summary lines must stay
+# verbatim, because the server checks them against the person's own words.
+RESPONSE_LANGUAGE_INSTRUCTIONS = {
+    "zh-TW": "",
+    "en": (
+        "Response language: English. The person is using the English interface. This overrides "
+        "every earlier rule that says to reply, ask follow-up questions or write option labels in "
+        "Traditional Chinese. Write every user-facing field (answer_units, question, reason, "
+        "options label and value, suggested_replies, safety notes) in natural, plain English, "
+        "even though the service instructions above are in Chinese. Keep Taiwanese law and agency names accurate; you may "
+        "add the official Chinese name in parentheses the first time. Do not translate quoted "
+        "material: understanding.evidence and summary_update lines must remain verbatim excerpts "
+        "in the language the person or the existing summary used."
+    ),
+}
+
+# Replies the service sends without asking the model, in the person's interface language.
+FIXED_REPLY_TEXT = {
+    "zh-TW": {
+        "contact_suggestions": ["我想了解申訴管道", "我想先整理情況"],
+        "missing_prior_judgment": (
+            "目前這段對話沒有我先前的法律判斷，也沒有指定要核對的法規或條文，"
+            "因此無法提供其官方法規網址、條文原文或資料日期。"
+            "請貼上要核對的判斷，或提供法規名稱與條號；我才能依可核對的官方來源逐項確認。"
+        ),
+        "missing_prior_suggestions": ["我要貼上先前的判斷", "我要提供法規名稱與條號"],
+    },
+    "en": {
+        "contact_suggestions": [
+            "I want to know how to file a complaint",
+            "I want to sort out what happened first",
+        ],
+        "missing_prior_judgment": (
+            "This conversation has no earlier legal assessment from me, and no law or article was "
+            "named to check, so I can't give an official law link, article text or data date. "
+            "Please paste the assessment you want checked, or give the law's name and article "
+            "number, and I'll confirm each point against official sources."
+        ),
+        "missing_prior_suggestions": [
+            "I'll paste the earlier assessment",
+            "I'll give the law name and article number",
+        ],
+    },
+}
+
+
 async def run_guided_v4(
     rag,
     client,
@@ -568,12 +635,16 @@ async def run_guided_v4(
     runtime_config=None,
     diagnostics=None,
     regenerate_from_summary=False,
+    response_language="zh-TW",
     output_contract="chat",
     expected_applicable_laws_contract_sha256=None,
     expected_chat_test_contract_sha256=None,
 ):
     from rag_core.agents.openrouter_agent import AgentContractError, AgentResult
 
+    if response_language not in RESPONSE_LANGUAGE_INSTRUCTIONS:
+        raise AgentContractError("Unsupported response language")
+    validation_context = {"response_language": response_language}
     context = CaseContext.model_validate(case_context or {"schema_version": 3})
     if context.schema_version != 3 or contract_version != 4:
         raise AgentContractError("v4 requires conversation summary schema 3")
@@ -885,6 +956,7 @@ async def run_guided_v4(
                 ]
             if first and understood is not None:
                 raw["understanding"] = understood.model_dump()
+            _drop_reserved_options(raw, diagnostics, stage)
             if raw.get("summary_update") is not None:
                 try:
                     SummaryProposal.model_validate(raw["summary_update"], strict=True)
@@ -893,9 +965,11 @@ async def run_guided_v4(
                     raw["summary_update"] = None
                     _metadata_rejection(diagnostics, stage, "summary_update", "invalid_shape")
             answer = (
-                ProviderPlanEnvelope.model_validate({"plan": raw}, strict=True).plan
+                ProviderPlanEnvelope.model_validate(
+                    {"plan": raw}, strict=True, context=validation_context
+                ).plan
                 if first
-                else FinalEnvelope.model_validate(raw, strict=True)
+                else FinalEnvelope.model_validate(raw, strict=True, context=validation_context)
             )
             if first and isinstance(answer, ClarificationPlan):
                 if not pipeline.get("auto_clarify", True):
@@ -995,14 +1069,14 @@ async def run_guided_v4(
         and not image_base64
         and not clarification_answer
         and not is_urgent(user_message)
-        and (contact := official_contact_reply(user_message, history))
+        and (contact := official_contact_reply(user_message, history, response_language))
     ):
         reply, actions = contact
         return await direct_answer(
             reply,
             "official_contact",
             "本輪聯絡電話採用已核對的官方資料。",
-            suggestions=["我想了解申訴管道", "我想先整理情況"],
+            suggestions=FIXED_REPLY_TEXT[response_language]["contact_suggestions"],
             actions=actions,
         )
     if (
@@ -1014,12 +1088,10 @@ async def run_guided_v4(
         and contextless_prior_legal_source_request(user_message)
     ):
         return await direct_answer(
-            "目前這段對話沒有我先前的法律判斷，也沒有指定要核對的法規或條文，"
-            "因此無法提供其官方法規網址、條文原文或資料日期。"
-            "請貼上要核對的判斷，或提供法規名稱與條號；我才能依可核對的官方來源逐項確認。",
+            FIXED_REPLY_TEXT[response_language]["missing_prior_judgment"],
             "clarify_missing_prior_judgment",
             "本輪沒有先前法律判斷或指定條文可供核對，已請使用者提供目標。",
-            suggestions=["我要貼上先前的判斷", "我要提供法規名稱與條號"],
+            suggestions=FIXED_REPLY_TEXT[response_language]["missing_prior_suggestions"],
             limitations=["未取得可核對的目標或官方法源。"],
         )
     scripts = (
@@ -1070,6 +1142,9 @@ async def run_guided_v4(
             ),
         }
     )
+    language_instruction = RESPONSE_LANGUAGE_INSTRUCTIONS[response_language]
+    if language_instruction:
+        messages.append({"role": "system", "content": language_instruction})
     if not regenerate_from_summary:
         messages.extend(history or [])
     request_data = {

@@ -8,7 +8,7 @@ import re
 from copy import deepcopy
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from rag_core.agents.provider_schema import provider_response_format
 from rag_core.core.agent_prompts import assemble_service_instruction
@@ -32,6 +32,26 @@ SourceID = Annotated[str, Field(min_length=1, max_length=500)]
 
 
 _HAN_CHARACTER = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+
+# The interface always offers these choices itself, so a model-written copy is redundant.
+RESERVED_OPTION_VALUES = frozenset(
+    {
+        "不確定",
+        "暫不提供",
+        "自行補充",
+        "其他",
+        "unknown",
+        "declined",
+        "other",
+        "not sure",
+        "prefer not to say",
+        "something else",
+    }
+)
+
+
+def is_reserved_option(value: object) -> bool:
+    return isinstance(value, str) and value.strip().casefold() in RESERVED_OPTION_VALUES
 
 
 class UnderstandingV4(StrictModel):
@@ -94,18 +114,19 @@ class QuestionV4(StrictModel):
     max_selections: int = Field(ge=1, le=4)
 
     @model_validator(mode="after")
-    def valid_selection(self):
+    def valid_selection(self, info: ValidationInfo):
         if (self.selection_mode == "single" and self.max_selections != 1) or (
             self.selection_mode == "multiple" and self.max_selections < 2
         ):
             raise ValueError("Invalid question selection limit")
         visible_texts = [self.question, self.reason, *(option.label for option in self.options)]
-        if any(not _HAN_CHARACTER.search(text) for text in visible_texts):
+        if (info.context or {}).get("response_language") == "en":
+            if any(not any(ch.isalpha() for ch in text) for text in visible_texts):
+                raise ValueError("Clarification display text must contain words")
+        elif any(not _HAN_CHARACTER.search(text) for text in visible_texts):
             raise ValueError("Clarification display text must be written in Chinese")
         values = [option.value for option in self.options]
-        if len(values) != len(set(values)) or any(
-            value in {"不確定", "暫不提供", "自行補充", "其他"} for value in values
-        ):
+        if len(values) != len(set(values)) or any(is_reserved_option(value) for value in values):
             raise ValueError("Invalid or reserved question options")
         return self
 

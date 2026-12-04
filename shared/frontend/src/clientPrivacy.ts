@@ -1,6 +1,6 @@
 /** Local-only review of the complete chat payload. No text leaves this module. */
 import type { ChatRequest } from "./api";
-import { CHAT_CONTRACT_VERSION } from "./chatContract";
+import { CHAT_CONTRACT_VERSION, RESPONSE_LANGUAGES } from "./chatContract";
 import { FACT_KEYS, isCaseContext, isFactKey, isRecord, type CaseContext, type ClarificationAnswer } from "./caseFacts";
 import { validateImageDataUrl } from "./imageUpload";
 
@@ -123,6 +123,10 @@ function buildDraft(input: ChatRequest, hiddenTerms: string[]): PrivacyDraft {
   if (input.regenerate_from_summary !== undefined) {
     if (typeof input.regenerate_from_summary !== "boolean") throw invalid();
     request.regenerate_from_summary = input.regenerate_from_summary;
+  }
+  if (input.response_language !== undefined) {
+    if (!(RESPONSE_LANGUAGES as readonly string[]).includes(input.response_language)) throw invalid();
+    request.response_language = input.response_language;
   }
   if (input.case_context !== undefined) {
     const context = input.case_context;
