@@ -2,6 +2,8 @@
 
 版本日期：2026-10-10。Client 與 Admin 為不同網站及 API，操作可能呼叫模型或改動 Firestore。完整登入、背景工作與部署方式見 [操作手冊](../OPERATIONS.md)，實際雲端狀態見 [遷移報告](../MIGRATION_REPORT.md)。
 
+外部評測使用 Client 的 `POST /api/v1/eval/chat`，驗證、啟用及範例見[線上評測 API 串接說明](../EVALUATION_API.md)。
+
 ### Firebase Analytics：回覆時間與功能使用
 
 前端已整合 Firebase Web SDK，採 lazy import，不阻擋聊天或等待 SDK 完成。必須設定下列公開 Web app 環境變數、`VITE_ANALYTICS_ENABLED=true`，並由使用者在「設定 → 分享使用統計（選用）」主動開啟，才會初始化及傳送事件。預設關閉；未同意的事件不排隊補送，SDK 載入失敗不影響聊天。這是選擇加入的樣本，不能當成全體使用者流量或全站錯誤率。
