@@ -147,7 +147,7 @@ const zhTW = {
   caseSummaryNote: "只整理判斷所需資訊，請勿填姓名、電話或精確地址。摘要保存在此裝置，提問時會傳送給服務處理。",
   caseSummaryEmpty: "尚未整理必要資訊，您可以直接開始對話。",
   caseSummaryMasked: "已遮罩的個人資訊訊息",
-  caseSummaryMaskedNote: "以下類型的資訊在送出前已於伺服器端替換為代號，AI 不會看到原始內容。",
+  caseSummaryMaskedNote: "以下內容在送出前已替換為代號，AI 不會看到原始內容；原文只在本頁暫時顯示，不會儲存。",
   caseSummaryMaskedMessages: (count: number) => `共 ${count} 則訊息含遮罩資訊`,
   piiKind_taiwan_mobile: "手機號碼",
   piiKind_taiwan_phone: "市話號碼",

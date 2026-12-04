@@ -489,3 +489,13 @@ it("reads masked text from the stored user message using code-point positions", 
   expect(rows).toHaveLength(1);
   expect(rows[0]).toHaveTextContent("0912345678手機號碼");
 });
+
+it("lists values the browser masked before sending", () => {
+  const user: ConversationMessage = { id: "u-local", role: "user", content: "打 [手機號碼]", timestamp: 1, localMaskedPii: [{ type: "手機號碼", value: "0912345678" }] };
+  const reply = assistantMessage({ id: "a-local", interactionMode: "answer", clarifyingQuestions: [], actionButtons: [], anonymized: false });
+  render(<I18nProvider><ChatArea messages={[user, reply]} caseFacts={{ schema_version: 3, revision: 1, facts: {}, summary: "摘要", summary_origin: "model" }} onSaveCaseFacts={vi.fn()} onSend={vi.fn()} onOpenSidebar={vi.fn()} onStop={vi.fn()} isLoading={false} backendConnected /></I18nProvider>);
+  fireEvent.click(screen.getAllByRole("button", { name: "查看目前摘要" })[0]);
+  const rows = within(screen.getByRole("region", { name: "已遮罩的個人資訊訊息" })).getAllByRole("listitem");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveTextContent("0912345678手機號碼");
+});

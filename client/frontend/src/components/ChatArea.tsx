@@ -45,6 +45,10 @@ interface ChatAreaProps {
 function maskedValues(messages: ConversationMessage[]) {
   const found = new Map<string, { type: string; value: string }>();
   messages.forEach((message, index) => {
+    if (message.role === "user" && !message.superseded) {
+      message.localMaskedPii?.forEach(item => found.set(`${item.type}\u0000${item.value}`, item));
+      return;
+    }
     if (!message.anonymized || message.superseded || !message.maskedPii?.length) return;
     const sent = messages.slice(0, index).reverse().find(item => item.role === "user");
     if (!sent) return;
@@ -101,13 +105,10 @@ export default function ChatArea({
   const sendingDisabled = connected !== true || summaryRequiresConnection || storageIssue === "changed";
 
   const hasMessages = messages.length > 0;
-  const maskedMessages = messages.filter(message => message.anonymized && !message.superseded);
-  const maskedPii = maskedMessages.length > 0
-    ? {
-      count: maskedMessages.length,
-      kinds: [...new Set(maskedMessages.flatMap(message => message.maskedPiiTypes ?? []))],
-      items: maskedValues(messages),
-    }
+  const maskedItems = maskedValues(messages);
+  const maskedCount = messages.filter(message => !message.superseded && ((message.role === "user" && message.localMaskedPii?.length) || (message.role === "assistant" && message.anonymized))).length;
+  const maskedPii = maskedCount > 0
+    ? { count: maskedCount, kinds: [...new Set(maskedItems.map(item => item.type))], items: maskedItems }
     : undefined;
   const summaryMessageId = [...messages].reverse().find(message => message.role === "assistant" && !message.superseded && !message.isError && !message.isCancelled)?.id;
   const latestMessage = messages.at(-1);

@@ -5,6 +5,7 @@ import { FACT_KEYS, isCaseContext, isFactKey, isRecord, type CaseContext, type C
 import { validateImageDataUrl } from "./imageUpload";
 
 export interface PrivacyField { path: string[]; label: string; text: string; readOnly?: boolean }
+export interface MaskedValue { type: string; value: string }
 export interface PrivacyFinding { path: string[]; type: string; count: number }
 export interface PrivacyDraft { request: ChatRequest; fields: PrivacyField[]; findings: PrivacyFinding[]; warnings: string[] }
 export class ClientPrivacyError extends Error {
@@ -29,7 +30,7 @@ function datePair(value: string, prefix: string): boolean {
 }
 
 /** Conservative format checks plus explicit local hidden terms; never a claim of complete anonymization. */
-function redact(value: string, path: string[], hiddenTerms: string[], findings: PrivacyFinding[]): string {
+function redact(value: string, path: string[], hiddenTerms: string[], findings: PrivacyFinding[], capture?: MaskedValue[]): string {
   let result = canonicalText(value);
   if (result !== value) findings.push({ path, type: "正規化全形字元或隱藏字元", count: 1 });
   const replace = (pattern: RegExp, replacement: string, type: string, keep?: (match: string, start: number, source: string) => boolean) => {
@@ -39,6 +40,7 @@ function redact(value: string, path: string[], hiddenTerms: string[], findings: 
       const start = args[args.length - 2] as number;
       if (keep?.(match, start, source)) return match;
       count += 1;
+      capture?.push({ type, value: match });
       return replacement;
     });
     if (count) findings.push({ path, type, count });
@@ -49,6 +51,7 @@ function redact(value: string, path: string[], hiddenTerms: string[], findings: 
     const parts = result.split(term);
     if (parts.length > 1) {
       result = parts.join(`[已隱藏資訊${index + 1}]`);
+      capture?.push({ type: "自訂隱藏內容", value: term });
       findings.push({ path, type: "自訂隱藏內容", count: parts.length - 1 });
     }
   });
@@ -213,4 +216,12 @@ export function reviewedRequestBody(request: ChatRequest): string {
   const body = approved.get(request);
   if (!body || JSON.stringify(request) !== body) throw new ClientPrivacyError("review_required", "請先完成瀏覽器中的隱私檢查，再重新送出。");
   return body;
+}
+
+/** What the local rules would mask in one text, kept on this device only so the person can review it. */
+export function findMaskedValues(text: string, hiddenTerms: string[] = []): MaskedValue[] {
+  const captured: MaskedValue[] = [];
+  redact(text, ["message"], hiddenTerms, [], captured);
+  const seen = new Set<string>();
+  return captured.filter(item => { const key = `${item.type}\u0000${item.value}`; if (seen.has(key)) return false; seen.add(key); return true; });
 }

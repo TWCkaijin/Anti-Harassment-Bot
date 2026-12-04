@@ -29,7 +29,7 @@ import {
 import { applySummaryUpdate, emptySummaryContext, hasCaseContext, isCaseContext, normalizeCaseContext, parseFact, toSummaryContext, type ClarificationDraft, type LegacyCaseContext } from "@rag/shared/caseFacts";
 import { appendReasoning } from "@rag/shared/reasoning";
 import { preparePrivateRequest } from "@rag/shared/privateRequest";
-import type { PrivacyDraft } from "@rag/shared/clientPrivacy";
+import { findMaskedValues, type PrivacyDraft } from "@rag/shared/clientPrivacy";
 import { loadConversationStorage, recoverConversationMigration, saveConversationStorage, STORAGE_KEY, type StorageIssue } from "./conversationStorage";
 import { appendProcessingStep, type ConversationMessage, type ProcessingPhase, type ReplyContext, type ProcessingTrace } from "@rag/shared/chat-ui";
 import { errorMessage } from "@rag/shared/browser";
@@ -418,6 +418,10 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
         ...(request.clarification_answer ? { replyContext: { answers: [], factsRevision: startingRevision, clarificationAnswer: request.clarification_answer } } : {}),
         requestKind: regenerationOriginId ? "regeneration" : typedAnswer ? "clarification" : "request",
       };
+      // The browser masks before sending, so the server never sees these values.
+      // Keep only what was actually removed from the approved text, on this device.
+      const locallyMasked = findMaskedValues(normalizedUserInput).filter(item => !request.message.includes(item.value));
+      if (locallyMasked.length) userMsg.localMaskedPii = locallyMasked;
       userMsg.originRequestId = regenerationOriginId ?? (typedAnswer ? latestUserRequest(targetSession.messages)?.id : userMsg.id);
       setSessions(previous => previous.map(session => session.id === targetSessionId && isOwner() ? {
         ...session,

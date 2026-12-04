@@ -27,6 +27,8 @@ export interface ConversationMessage {
   timestamp: number;
   anonymized?: boolean;
   maskedPiiTypes?: string[];
+  /** Values the browser masked before sending this user message; kept in memory only, never persisted. */
+  localMaskedPii?: { type: string; value: string }[];
   /** Spans in the preceding user message (code-point offsets). */
   maskedPii?: { type: string; start: number; end: number }[];
   ragUsed?: RagInfo;

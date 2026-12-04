@@ -31,6 +31,9 @@ describe("manual conversation privacy review", () => {
     expect(second.message).toBe("[電子郵件]");
     expect(second.history[0].content).toBe("[電子郵件]");
     expect(localStorage.getItem(STORAGE_KEY)).not.toMatch(/first@|second@/);
+    // The page can still show what was masked, from memory only.
+    expect(result.current.messages.filter(message => message.role === "user").map(message => message.localMaskedPii))
+      .toEqual([[{ type: "電子郵件", value: "first@example.test" }], [{ type: "電子郵件", value: "second@example.test" }]]);
   });
 
   it("uses the current opt-in for future sends and waits for confirmation when enabled", async () => {

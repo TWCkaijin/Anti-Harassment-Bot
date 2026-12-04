@@ -130,3 +130,14 @@ describe("mandatory transport boundary", () => {
     for (const secret of ["合成甲", "0912345678", "sample@example.test"]) expect(JSON.stringify(bodies)).not.toContain(secret);
   });
 });
+
+describe("findMaskedValues", () => {
+  it("returns each locally masked value with its readable kind", async () => {
+    const { findMaskedValues } = await import("./clientPrivacy");
+    expect(findMaskedValues("打 0912345678 或 0912345678，信箱 me@example.com")).toEqual([
+      { type: "電子郵件", value: "me@example.com" },
+      { type: "手機號碼", value: "0912345678" },
+    ]);
+    expect(findMaskedValues("沒有個資")).toEqual([]);
+  });
+});

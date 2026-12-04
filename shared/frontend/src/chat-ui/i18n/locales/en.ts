@@ -148,7 +148,7 @@ const en = {
   caseSummaryNote: "Include only necessary details, without names, phone numbers or exact addresses. The summary stays on this device and is sent with questions for processing.",
   caseSummaryEmpty: "No details have been recorded. You can start chatting directly.",
   caseSummaryMasked: "Masked personal information",
-  caseSummaryMaskedNote: "These kinds of information were replaced with placeholders on the server before the AI saw them.",
+  caseSummaryMaskedNote: "These were replaced with placeholders before sending, so the AI never saw them. The originals are shown only on this page and never saved.",
   caseSummaryMaskedMessages: (count: number) => `${count} message${count === 1 ? "" : "s"} contained masked information`,
   piiKind_taiwan_mobile: "Mobile number",
   piiKind_taiwan_phone: "Phone number",

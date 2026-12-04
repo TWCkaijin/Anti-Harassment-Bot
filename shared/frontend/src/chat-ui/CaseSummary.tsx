@@ -25,7 +25,8 @@ export default function CaseSummary({ context, onSave, onStartEdit, onClose, can
   const summary: SummaryCaseContext = context.schema_version === 3 ? context : {
     schema_version: 3, revision: context.revision, facts: {}, summary: toSummaryText(context), summary_origin: "migration",
   };
-  const kindLabel = (kind: string) => (t as unknown as Record<string, string>)[`piiKind_${kind}`] ?? t.piiKindOther;
+  // Server kinds are rule ids with translations; browser kinds are already readable labels.
+  const kindLabel = (kind: string) => (t as unknown as Record<string, string>)[`piiKind_${kind}`] ?? (/^[a-z0-9_]+$/.test(kind) ? t.piiKindOther : kind);
   const oversized = (draft ?? summary).summary.length > MAX_SUMMARY_LENGTH;
 
   useEffect(() => {
