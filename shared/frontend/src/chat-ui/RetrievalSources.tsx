@@ -12,7 +12,7 @@ export default function RetrievalSources({ retrieval }: { retrieval?: RagInfo["r
     <div className="flex flex-wrap items-start gap-2">
       {retrieval.data_types.map(type => {
         const sources = retrieval.sources.filter(source => typeof source === "string" ? type === "law" : source.type === type);
-        return <details key={type} className="group min-w-0 max-w-full overflow-hidden rounded-2xl border border-outline/25 bg-white text-xs open:w-full">
+        return <details key={type} className="group min-w-0 max-w-full overflow-hidden rounded-2xl border border-outline/25 bg-surface text-xs open:w-full">
           <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 font-semibold text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
             <MaterialIcon icon={type === "law" ? "menu_book" : type === "judgment" ? "gavel" : "support_agent"} size={14} />
             <span>{t.retrievalCompleted}{labels[type]}</span>
@@ -22,7 +22,7 @@ export default function RetrievalSources({ retrieval }: { retrieval?: RagInfo["r
             </span>
           </summary>
           {sources.length ? <ul className="max-h-72 space-y-3 overflow-y-auto overscroll-contain border-t border-outline/15 bg-surface-container-low px-4 py-4 sm:px-5">
-            {sources.map((source, index) => <li key={index} className="min-w-0 break-words rounded-xl border border-outline/20 bg-white px-4 py-3 leading-relaxed">
+            {sources.map((source, index) => <li key={index} className="min-w-0 break-words rounded-xl border border-outline/20 bg-surface px-4 py-3 leading-relaxed">
               <span className="block text-sm font-semibold text-on-surface">{typeof source === "string" ? source : source.label}</span>
               {typeof source !== "string" && <>
                 {source.article && <p className="mt-1 whitespace-pre-wrap text-on-surface/80">{source.article}</p>}

@@ -59,7 +59,7 @@ export default function ProcessingTrace({ trace, analysis = [], reasoning = [] }
         </span>
       </button>
       <div id={panelId} hidden={!expanded}>
-        {reasoning.length > 0 && <section aria-label={t.reasoningTitle} className="my-3 rounded-lg border border-outline/10 bg-white/70 p-3">
+        {reasoning.length > 0 && <section aria-label={t.reasoningTitle} className="my-3 rounded-lg border border-outline/10 bg-surface/70 p-3">
           <p className="text-xs font-semibold text-on-surface/75">{t.reasoningTitle}</p>
           <p className="mt-1 text-[0.6875rem] leading-relaxed text-on-surface/65">{t.reasoningCaption}</p>
           <div className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-xs italic leading-relaxed text-on-surface/75">
@@ -68,7 +68,7 @@ export default function ProcessingTrace({ trace, analysis = [], reasoning = [] }
         </section>}
         <p className="mt-2 text-[0.6875rem] leading-relaxed text-on-surface/55">{analysis.length ? t.analysisCaption : t.processingTraceCaption}</p>
         {analysis.length > 0 ? <ol aria-label={t.analysisSteps} className="mt-3 max-h-72 space-y-3 overflow-y-auto pr-1 text-xs">
-          {analysis.map((entry, index) => <li key={`${entry.stage}-${index}`} className="space-y-1.5 rounded-lg border border-outline/10 bg-white/70 p-3">
+          {analysis.map((entry, index) => <li key={`${entry.stage}-${index}`} className="space-y-1.5 rounded-lg border border-outline/10 bg-surface/70 p-3">
             <p className="font-semibold text-on-surface">{t.analysisStages[entry.stage]}</p>
             <p className="leading-relaxed">{entry.summary}</p>
             {entry.facts.length > 0 && <p className="leading-relaxed"><span className="font-medium">{entry.stage === "answer" ? t.analysisAnswerHighlights : t.analysisFacts}：</span>{entry.facts.join("；")}</p>}

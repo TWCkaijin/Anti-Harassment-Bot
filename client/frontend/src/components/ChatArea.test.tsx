@@ -312,7 +312,7 @@ describe("ChatArea streaming presentation", () => {
     const suggestions = screen.getByRole("region", { name: "下一步建議" });
     const first = within(suggestions).getByRole("button", { name: "了" });
     expect(first).toBeDisabled();
-    expect(first.parentElement).toHaveClass("flex-nowrap", "overflow-x-auto");
+    expect(first.parentElement).toHaveClass("flex-nowrap", "scroll-strip");
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("請描述您的狀況或提出問題…")).toBeVisible();
     expect(screen.getByRole("button", { name: "停止回覆" })).toBeEnabled();

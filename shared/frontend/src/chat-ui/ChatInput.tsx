@@ -40,9 +40,11 @@ interface ChatInputProps {
   disabled?: boolean;
   allowImageUpload?: boolean;
   onClarificationDraftChange?: (messageId: string, draft: ClarificationDraft) => void;
+  /** Float over the message list: no band behind it, only its controls take pointer input, and the caller shows the disclaimer. */
+  floating?: boolean;
 }
 
-export default function ChatInput({ inputLabel, onSend, isLoading, suggestedReplies = [], replyPrompt, streamingPrompt, onStop, caseRevision, activeContractVersion, disabled = false, allowImageUpload = true, onClarificationDraftChange }: ChatInputProps) {
+export default function ChatInput({ inputLabel, onSend, isLoading, suggestedReplies = [], replyPrompt, streamingPrompt, onStop, caseRevision, activeContractVersion, disabled = false, allowImageUpload = true, onClarificationDraftChange, floating = false }: ChatInputProps) {
   const { t } = useI18n();
   const [value, setValue] = useState("");
   const { attachment, isReading, error: imageError, selectFile, removeImage, setError: setImageError } = useImageAttachment();
@@ -146,9 +148,9 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
   const imageControlsDisabled = disabled || Boolean(isLoading) || sendPending;
 
   return (
-    <footer className="chat-column shrink-0 bg-transparent pb-2 lg:pb-4">
+    <footer className={floating ? "chat-column pointer-events-none pb-[max(0.75rem,env(safe-area-inset-bottom))] [&_[data-composer-hit]]:pointer-events-auto [&_button]:pointer-events-auto" : "chat-column shrink-0 bg-transparent pb-2 lg:pb-4"}>
       <div className="w-full relative">
-        <div ref={panelRef} hidden={!menuVisible} inert={!menuVisible} className="max-h-[min(50dvh,28rem)] overflow-y-auto overscroll-contain">
+        <div ref={panelRef} data-composer-hit hidden={!menuVisible} inert={!menuVisible} className="max-h-[min(50dvh,28rem)] overflow-y-auto overscroll-contain">
           {typedQuestion && <TypedClarification key={`${promptKey}-${caseRevision}`} clarification={typedQuestion} revision={caseRevision!} isLoading={Boolean(isLoading || disabled)} onHide={hideMenu} draft={replyPrompt?.clarificationDraft} onDraftChange={draft => { if (replyPrompt) onClarificationDraftChange?.(replyPrompt.id, draft); }} onSend={(message, context) => {
             const outcome = onSend(message, undefined, undefined, context);
             settleSendOutcome(outcome, () => setMenuState({ key: promptKey, hidden: true, sent: true }));
@@ -189,7 +191,7 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
               type="button"
               onClick={onStop}
               disabled={!onStop}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-on-primary disabled:opacity-40"
             >
               <span aria-hidden="true"><MaterialIcon icon="stop" size={18} /></span>
               {t.chatStopReply}
@@ -210,7 +212,7 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
           {attachment && <div className="relative mb-3 inline-block">
             <img src={attachment.dataUrl} alt={t.imagePreview} className="h-24 max-w-full rounded-xl border border-outline/20 object-contain" />
             <button type="button" aria-label={t.removeImage} disabled={imageControlsDisabled} onClick={() => removeImage()}
-              className="absolute -right-2 -top-2 flex h-9 w-9 items-center justify-center rounded-full border border-outline/20 bg-white shadow-sm focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40">
+              className="absolute -right-2 -top-2 flex h-9 w-9 items-center justify-center rounded-full border border-outline/20 bg-surface shadow-sm focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40">
               <MaterialIcon icon="close" size={18} />
             </button>
           </div>}
@@ -218,10 +220,11 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
           {(imageError || (attachment && !allowImageUpload)) && <p role="alert" className="mb-2 text-xs text-error">{attachment && !allowImageUpload ? t.chatImageUploadDisabledRemove : imageError}</p>}
 
           <div
+            data-composer-hit
             onClick={() => textareaRef.current?.focus()}
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}
-            className={`relative bg-white border rounded-[32px] shadow-lg flex items-end px-4 lg:px-6 py-2 transition-all cursor-text ${isFocused ? "border-primary ring-2 ring-primary/20" : "border-primary/30"}`}
+            className={`relative bg-surface border rounded-[32px] shadow-lg flex items-end px-4 lg:px-6 py-2 transition-all cursor-text ${isFocused ? "border-primary ring-2 ring-primary/20" : "border-primary/30"}`}
           >
             {allowImageUpload && <>
               <input ref={fileInputRef} type="file" accept={IMAGE_ACCEPT} aria-label={t.chooseImage} disabled={imageControlsDisabled} className="hidden" onChange={event => {
@@ -253,7 +256,7 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
               onClick={isLoading ? onStop : handleSend}
               disabled={isLoading ? !onStop : !canSend}
               className={`
-                w-10 h-10 lg:w-12 lg:h-12 rounded-full flex items-center justify-center text-white transition-all group shrink-0 mb-0.5 cursor-pointer
+                w-10 h-10 lg:w-12 lg:h-12 rounded-full flex items-center justify-center text-on-primary transition-all group shrink-0 mb-0.5 cursor-pointer
                 ${
                   (canSend && !isLoading) || isLoading
                     ? "bg-primary hover:bg-primary/90 shadow-md"
@@ -272,7 +275,8 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
 
           <p
             id="chat-message-length"
-            className={`mt-1 px-4 text-right text-[0.6875rem] ${messageValidationError ? "text-error" : "text-on-surface/45"}`}
+            // The count only takes space once the person types; screen readers still get it.
+            className={floating && !messageValidationError && messageLength === 0 ? "sr-only" : `mt-1 px-4 text-right text-[0.6875rem] ${messageValidationError ? "text-error" : "text-on-surface/45"}`}
             role={messageValidationError ? "alert" : undefined}
           >
             {messageValidationError ?? `${messageLength.toLocaleString("en-US")} / ${MAX_USER_MESSAGE_CHARACTERS.toLocaleString("en-US")}`}
@@ -280,14 +284,14 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
         </div>
 
         {/* 底部免責聲明 */}
-        <div className="mt-2 text-center">
+        {!floating && <div className="mt-2 text-center">
           <p className="text-[0.625rem] leading-4 text-on-surface/40">
             {t.aiDisclaimer}{" "}
             <span className="text-primary font-bold cursor-pointer hover:underline">
               {t.hotline113}
             </span>
           </p>
-        </div>
+        </div>}
       </div>
     </footer>
   );

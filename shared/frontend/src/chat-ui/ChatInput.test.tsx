@@ -457,7 +457,7 @@ describe("ChatInput", () => {
       expect(composer).toBeVisible();
       expect(chips).toBeVisible();
       expect(chips.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(chips.firstElementChild).toHaveClass("flex-nowrap", "overflow-x-auto");
+      expect(chips.firstElementChild).toHaveClass("flex-nowrap", "scroll-strip");
       expect(within(chips).getByRole("button", { name: label })).toHaveClass("whitespace-nowrap", "shrink-0");
       expect(screen.getByRole("button", { name: "加入圖片" })).toBeVisible();
       expect(screen.queryByRole("radio")).not.toBeInTheDocument();
