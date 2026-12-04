@@ -3,6 +3,7 @@ import { createPrivacyDraft } from '@rag/shared/clientPrivacy';
 import { getRerankModels, type RuntimeConfig } from '../services/api';
 import { cancelCorpusJob, retryCorpusJob, getSource, type CorpusRecord, type CorpusSource } from '../services/corpus';
 import * as api from '../services/rerankTests';
+import { AdminRequestError } from '../services/session';
 import { errorMessage } from "@rag/shared/browser";
 import { downloadBlob } from "@rag/shared/browser";
 
@@ -13,7 +14,7 @@ const panel = 'space-y-3 rounded-xl border border-outline/20 p-4';
 const running = (status: string) => ['queued', 'running', 'cancel_requested'].includes(status);
 function Field({ title, children }: { title: string; children: ReactNode }) { return <label className="block text-sm"><span className="block font-semibold">{title}</span>{children}</label>; }
 function Details({ doc }: { doc: api.Evidence }) {
-  return <details className="min-w-0 text-sm"><summary className="cursor-pointer break-words">{api.evidenceTitle(doc)} · {doc.unit_id || '待對應'}</summary>
+  return <details className="min-w-0 text-sm"><summary className="cursor-pointer break-words">{api.evidenceTitle(doc)} · {doc.unit_id || '未連結來源'}</summary>
     <p className="break-all text-xs">{doc.collection}/{doc.doc_id} · 版本 {doc.version || '未提供'} · SHA256 {doc.content_sha256}</p>
     <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words p-2">{doc.content}</pre></details>;
 }
@@ -32,6 +33,7 @@ export default function AdminRerankTests({ csrfToken, config, active }: { csrfTo
   const [runCursor, setRunCursor] = useState<string | null>(null);
   const [run, setRun] = useState<api.Run | null>(null);
   const [costAck, setCostAck] = useState(false);
+  const [mode, setMode] = useState<'single' | 'dataset'>('single');
   const operation = useRef<{ body: string; key: string } | null>(null);
   async function perform(action: () => Promise<void>) {
     if (!active || busy) return;
@@ -77,6 +79,26 @@ export default function AdminRerankTests({ csrfToken, config, active }: { csrfTo
   return <div className="mx-auto max-w-6xl space-y-6" aria-label="Rerank 測試">
     <header><h3 className="text-xl font-bold">Rerank 測試</h3><p className="text-sm">量測相對人工標註來源的召回率。K 是片段數：先取前 K 筆，再以法條／來源去重。</p></header>
     {error && <p role="alert" className="break-words text-error">{error}</p>}
+    <div role="radiogroup" aria-label="測試方式" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-container p-1 sm:max-w-xl">
+      {([['single', '使用單次輸入', '輸入一個查詢，立即看排序'], ['dataset', '使用資料集', '用人工標註計算召回率']] as const).map(([value, title, hint]) => (
+        <button key={value} type="button" role="radio" aria-checked={mode === value} onClick={() => setMode(value)}
+          className={`min-h-11 rounded-lg px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-primary ${mode === value ? 'bg-white text-primary shadow-sm' : 'text-on-surface/65 hover:bg-white/60'}`}>
+          <span className="block text-sm font-semibold">{title}</span><span className="block text-[0.6875rem] text-on-surface/55">{hint}</span>
+        </button>))}
+    </div>
+    <fieldset disabled={!active || busy} className={panel}><legend className="font-bold">執行設定（僅本次）</legend>
+      <Field title="模型 ID"><input className="input" list="rerank-evaluation-models" value={settings.model} onChange={e => setSettings({ ...settings, model: e.target.value })} /><datalist id="rerank-evaluation-models">{models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist></Field>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{([
+        ['candidate_k', '候選 N', 1, 50, 1], ['top_k', '保留 K', 1, 20, 1], ['timeout_seconds', '等待秒數', 0.1, 10, 0.1], ['max_chars_per_doc', '每文件節錄字數', 100, 20000, 1],
+      ] as const).map(([key, title, min, max, step]) => <Field title={title} key={key}><input type="number" className="input" min={min} max={max} step={step} value={settings[key]} onChange={e => setSettings({ ...settings, [key]: Number(e.target.value) })} /></Field>)}</div>
+      <Field title="距離門檻（空白停用）"><input className="input" type="number" min={0} max={2} step={0.01} value={settings.distance_threshold ?? ''} onChange={e => setSettings({ ...settings, distance_threshold: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
+      <Field title="Provider 排序"><select className="input" value={settings.provider_sort} onChange={e => setSettings({ ...settings, provider_sort: e.target.value as api.Settings['provider_sort'] })}>{['auto', 'latency', 'throughput', 'price'].map(v => <option key={v}>{v}</option>)}</select></Field>
+      <label className="block"><input type="checkbox" checked={settings.preserve_data_types} onChange={e => setSettings({ ...settings, preserve_data_types: e.target.checked })} /> 保留資料類型保障（K 至少等於類型數）</label>
+      <p className="text-sm">取得候選：已確認查詢送至目前環境的 embedding 服務。執行重排：查詢及文件節錄送至 OpenRouter rerank 端點及選用模型供應商。可能產生費用；不自動重試付費呼叫。</p>
+      <label className="block"><input type="checkbox" checked={external} onChange={e => setExternal(e.target.checked)} /> 我已確認本次外部呼叫用途及送出內容</label>
+    </fieldset>
+    {mode === 'single' && <SingleQuery settings={settings} external={external} token={csrfToken} active={active} />}
+    {mode === 'dataset' && <>
     <fieldset disabled={!active || busy} className={panel}><legend className="font-bold">資料集與標註</legend>
       <div className="flex flex-wrap gap-2"><select aria-label="資料集" className="input flex-1" value={dataset?.id ?? ''} onChange={e => void perform(() => select(e.target.value))}><option value="" disabled>選擇資料集</option>{datasets.map(d => <option key={d.id} value={d.id}>{d.name}{d.archived ? '（已封存）' : ''}</option>)}</select>
         {cursor && <button className={button} onClick={() => void perform(async () => { const page = await api.listDatasets(cursor); setDatasets(old => [...old, ...page.items]); setCursor(page.next_cursor); })}>更多資料集</button>}
@@ -91,18 +113,10 @@ export default function AdminRerankTests({ csrfToken, config, active }: { csrfTo
       </div>
     </fieldset>
     {dataset && <CaseEditor key={dataset.id} dataset={dataset} onSaved={setDataset} token={csrfToken} settings={settings} active={active && !dataset.archived} external={external} />}
-    <fieldset disabled={!active || busy} className={panel}><legend className="font-bold">執行設定（僅本次）</legend>
-      <Field title="模型 ID"><input className="input" list="rerank-evaluation-models" value={settings.model} onChange={e => setSettings({ ...settings, model: e.target.value })} /><datalist id="rerank-evaluation-models">{models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist></Field>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{([
-        ['candidate_k', '候選 N', 1, 50, 1], ['top_k', '保留 K', 1, 20, 1], ['timeout_seconds', '等待秒數', 0.1, 10, 0.1], ['max_chars_per_doc', '每文件節錄字數', 100, 20000, 1],
-      ] as const).map(([key, title, min, max, step]) => <Field title={title} key={key}><input type="number" className="input" min={min} max={max} step={step} value={settings[key]} onChange={e => setSettings({ ...settings, [key]: Number(e.target.value) })} /></Field>)}</div>
-      <Field title="距離門檻（空白停用）"><input className="input" type="number" min={0} max={2} step={0.01} value={settings.distance_threshold ?? ''} onChange={e => setSettings({ ...settings, distance_threshold: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
-      <Field title="Provider 排序"><select className="input" value={settings.provider_sort} onChange={e => setSettings({ ...settings, provider_sort: e.target.value as api.Settings['provider_sort'] })}>{['auto', 'latency', 'throughput', 'price'].map(v => <option key={v}>{v}</option>)}</select></Field>
-      <label className="block"><input type="checkbox" checked={settings.preserve_data_types} onChange={e => setSettings({ ...settings, preserve_data_types: e.target.checked })} /> 保留資料類型保障（K 至少等於類型數）</label>
-      <p className="text-sm">取得候選：已確認查詢送至目前環境的 embedding 服務。執行重排：查詢及文件節錄送至 OpenRouter rerank 端點及選用模型供應商。可能產生費用；不自動重試付費呼叫。</p>
-      <label className="block"><input type="checkbox" checked={external} onChange={e => setExternal(e.target.checked)} /> 我已確認本次外部呼叫用途及送出內容</label>
-      <div className="flex flex-wrap gap-2"><button className={button} disabled={!external || !dataset?.published_revision} onClick={() => void perform(() => launch(true, null))}>先執行 5 題</button><button className={button} disabled={!external || !dataset?.published_revision} onClick={() => void perform(() => launch(false, null))}>重新檢索執行完整資料集</button></div>
-    </fieldset>
+    <section className={panel} aria-label="執行資料集"><h4 className="font-bold">執行資料集</h4>
+      <div className="flex flex-wrap gap-2"><button className={button} disabled={busy || !active || !external || !dataset?.published_revision} onClick={() => void perform(() => launch(true, null))}>先執行 5 題</button><button className={button} disabled={busy || !active || !external || !dataset?.published_revision} onClick={() => void perform(() => launch(false, null))}>重新檢索執行完整資料集</button></div>
+      {!external && <p className="text-xs text-on-surface/60">請先在上方勾選外部呼叫確認。</p>}
+    </section>
     <section className={panel}><h4 className="font-bold">結果與歷史</h4>
       <div className="flex flex-wrap gap-2"><select aria-label="執行歷史" className="input flex-1" value={run?.id ?? ''} onChange={e => void perform(async () => { setRun(await api.getRun(e.target.value)); setCostAck(false); })}><option value="" disabled>選擇執行紀錄</option>{runs.map(r => <option key={r.id} value={r.id}>{r.created_at} · {r.settings.model} · {r.status}{r.archived ? '（封存）' : ''}</option>)}</select>
         <button className={button} disabled={busy || !active} onClick={() => void perform(async () => { const p = await api.listRuns(); setRuns(p.items); setRunCursor(p.next_cursor); })}>更新歷史</button>
@@ -119,8 +133,56 @@ export default function AdminRerankTests({ csrfToken, config, active }: { csrfTo
         <RunResults run={run} />
       </>}
     </section>
+    </>}
   </div>;
 }
+
+function SingleQuery({ settings, external, token, active }: { settings: api.Settings; external: boolean; token: string; active: boolean }) {
+  const [raw, setRaw] = useState('');
+  const [types, setTypes] = useState<api.Kind[]>(['law']);
+  const [result, setResult] = useState<{ query: string; preview: api.Preview } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  // The query is masked in this browser first; only the masked text is sent.
+  const masked = raw.trim() ? createPrivacyDraft({ message: raw, history: [], use_rag: true }).request.message : '';
+  async function run() {
+    setError('');
+    if (!masked.trim()) { setError('請輸入查詢。'); return; }
+    if (Array.from(masked).length > 4000) { setError('查詢超過 4,000 字。'); return; }
+    if (!types.length) { setError('至少選擇一種資料類型。'); return; }
+    const invalid = api.validateSettings(settings, [types]); if (invalid) { setError(invalid); return; }
+    setBusy(true);
+    try { setResult({ query: masked, preview: await api.previewQuery(masked, types, settings, token) }); }
+    catch (e) { setError(e instanceof AdminRequestError && e.status === 404 ? '管理後端尚未提供單次重排，請重新啟動管理後端後再試。' : errorMessage(e, String(e))); }
+    finally { setBusy(false); }
+  }
+  const preview = result?.preview;
+  return <section className={panel} aria-label="單次輸入測試"><h4 className="font-bold">單次輸入測試</h4>
+    <Field title="查詢"><textarea className="input" rows={3} value={raw} onChange={e => setRaw(e.target.value)} placeholder="例如：主管在公司對我言語騷擾，可以向哪裡申訴？" /></Field>
+    {masked && masked !== raw.trim() && <p className="rounded-lg bg-surface-container-low p-3 text-sm"><span className="font-semibold">實際送出（已在本機遮罩）：</span>{masked}</p>}
+    <div className="flex flex-wrap gap-3">{kinds.map(kind => <label key={kind}><input type="checkbox" checked={types.includes(kind)} onChange={e => setTypes(e.target.checked ? [...types, kind] : types.filter(k => k !== kind))} /> {api.kindLabels[kind]}</label>)}</div>
+    <button className={`${button} min-h-11 bg-primary text-white`} disabled={!active || busy || !external || !raw.trim()} onClick={() => void run()}>{busy ? '執行中…' : '執行單次重排'}</button>
+    {!external && <p className="text-xs text-on-surface/60">請先在上方勾選外部呼叫確認。</p>}
+    {error && <p role="alert" className="break-words text-error">{error}</p>}
+    {preview && <div className="space-y-3" aria-live="polite">
+      <p className="text-sm">重排狀態：{preview.rerank.status} · 檢索 {Math.round(preview.retrieval_ms)} ms · 總計 {Math.round(preview.elapsed_ms)} ms · 候選 {preview.candidates.length} 筆，保留 {preview.final_order.length} 筆</p>
+      {preview.candidates.some(doc => !doc.unit_id) && <p className="text-xs leading-relaxed text-on-surface/60">「未連結來源」表示這個片段是舊資料，沒有對應到「檢索資料庫」中的完整來源，所以無法和同一份文件的其他片段合併計分；不影響本次排序。</p>}
+      <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr><th className="p-2">最終排名</th><th className="p-2">候選排名</th><th className="p-2">模型排名</th><th className="p-2">分數</th><th className="p-2">文件</th></tr></thead>
+        <tbody>{[...preview.candidates].sort((a, b) => rank(preview.final_order, a.key) - rank(preview.final_order, b.key)).map(doc => {
+          const kept = preview.final_order.includes(doc.key);
+          return <tr key={doc.key} className={`border-t border-outline/15 align-top ${kept ? 'bg-primary/5' : 'text-on-surface/60'}`}>
+            <td className="p-2 font-semibold">{kept ? preview.final_order.indexOf(doc.key) + 1 : '—'}</td>
+            <td className="p-2">{preview.candidates.indexOf(doc) + 1}</td>
+            <td className="p-2">{preview.model_order?.includes(doc.key) ? preview.model_order.indexOf(doc.key) + 1 : '不適用'}</td>
+            <td className="p-2">{preview.scores[doc.key] ?? '—'}</td>
+            <td className="min-w-48 max-w-xl p-2"><Details doc={doc} />{preview.selection_reasons[doc.key]?.length ? <p>{preview.selection_reasons[doc.key].join('、')}</p> : null}</td>
+          </tr>;
+        })}</tbody></table></div>
+      <p className="text-xs text-on-surface/60">底色列是最終保留的文件。單次測試不儲存任何紀錄，也沒有人工標註，因此不計算召回率。</p>
+    </div>}
+  </section>;
+}
+const rank = (order: string[], key: string) => { const index = order.indexOf(key); return index < 0 ? Number.MAX_SAFE_INTEGER : index; };
 
 function CaseEditor({ dataset, onSaved, token, settings, active, external }: { dataset: api.Dataset; onSaved: (d: api.Dataset) => void; token: string; settings: api.Settings; active: boolean; external: boolean }) {
   const [id, setId] = useState<string | null>(null);
@@ -214,7 +276,7 @@ function CaseEditor({ dataset, onSaved, token, settings, active, external }: { d
     </section>)}
     <label className="block"><input type="checkbox" checked={noRelevant} onChange={e => { setNoRelevant(e.target.checked); setReviewed(false); }} /> 明確確認此題無相關來源（recall 不適用）</label>
     <label className="block"><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} /> 已人工核對所有標註及候選外相關來源，確認標準答案</label>
-    <p className="text-xs">修改後請儲存，再發布新版本。未判定、待對應及範圍不符的標註無法發布。</p>
+    <p className="text-xs">修改後請儲存，再發布新版本。未判定、未連結來源（且未填人工對應）及範圍不符的標註無法發布。</p>
   </fieldset>;
 }
 
@@ -232,7 +294,7 @@ function RunResults({ run }: { run: api.Run }) {
     {rows.map(row => <details key={row.case_id} className={panel}><summary className="cursor-pointer break-words">{row.query} · {row.rerank?.status ?? row.status} · 差值 {api.percentage(row.metrics?.delta)}</summary>
       {row.error && <p role="alert">{row.error.code}：{row.error.detail}</p>}
       {row.metrics && <><div className="grid gap-2 sm:grid-cols-2">{stages.map(s => <p key={s}>{api.stageLabels[s]}：{api.percentage(row.metrics!.stages[s].recall)}（命中 {row.metrics!.stages[s].hits ?? '不適用'}/{row.metrics!.stages[s].relevant}，返回 {row.metrics!.stages[s].returned_chunks ?? '不適用'} 片段）</p>)}</div>
-        {(['missing_candidates', 'dropped', 'gained', 'missing_final', 'unmapped_keys'] as const).map((key, i) => <p key={key} className="break-all text-xs">{['漏檢索', '重排後掉出', '新增命中', '最終遺漏', '待對應'][i]}：{row.metrics![key].join('、') || '無'}</p>)}</>}
+        {(['missing_candidates', 'dropped', 'gained', 'missing_final', 'unmapped_keys'] as const).map((key, i) => <p key={key} className="break-all text-xs">{['漏檢索', '重排後掉出', '新增命中', '最終遺漏', '未連結來源'][i]}：{row.metrics![key].join('、') || '無'}</p>)}</>}
       <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr><th>候選排名</th><th>模型排名</th><th>最終排名</th><th>原始分數</th><th>文件與規則</th></tr></thead><tbody>{row.candidates?.map((doc, i) => <tr key={doc.key} className="border-t border-outline/15 align-top"><td>{i + 1}</td><td>{row.model_order?.includes(doc.key) ? row.model_order.indexOf(doc.key) + 1 : '不適用'}</td><td>{row.final_order?.includes(doc.key) ? row.final_order.indexOf(doc.key) + 1 : '—'}</td><td>{row.scores?.[doc.key] ?? '—'}</td><td className="min-w-48 max-w-xl"><Details doc={doc} /><p>{row.selection_reasons?.[doc.key]?.join('、')}</p><details><summary>{row.rerank?.status === 'skipped_small_pool' ? '準備節錄（未送出）' : '實際送出節錄'}</summary><pre className="whitespace-pre-wrap break-words">{row.excerpts?.find(e => e.key === doc.key)?.text ?? '未送出'}</pre><p className="break-all">{row.excerpts?.find(e => e.key === doc.key)?.sha256}</p></details></td></tr>)}</tbody></table></div>
     </details>)}
     <p className="text-xs">指標只相對已標註的相關來源；不代表涵蓋全庫所有相關文件。來源版本按讀取時記錄，並非全庫同一時點快照。</p>

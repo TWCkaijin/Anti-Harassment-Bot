@@ -166,3 +166,27 @@ describe("corpus source management", () => {
     expect(corpus.previewImport).not.toHaveBeenCalled();
   });
 });
+
+describe("per-source actions menu", () => {
+  it("opens actions from the row, shows content in a side panel, and starts an update import", async () => {
+    render(<AdminCorpus csrfToken="csrf" />);
+    const menuButton = await screen.findByRole("button", { name: "合成法規 的操作" });
+    fireEvent.click(menuButton);
+    const menu = screen.getByRole("menu", { name: "合成法規 的操作" });
+    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map(item => item.textContent)).toEqual(["檢視內容", "下載原始檔", "以新檔案更新", "刪除來源"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "檢視內容" }));
+    const panel = await screen.findByRole("dialog", { name: "來源內容" });
+    expect(await screen.findByText("完整合成條文。")).toBeInTheDocument();
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(menuButton);
+    fireEvent.click(screen.getByRole("menuitem", { name: "刪除來源" }));
+    expect(await screen.findByLabelText("刪除來源確認名稱")).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(menuButton);
+    fireEvent.click(screen.getByRole("menuitem", { name: "以新檔案更新" }));
+    expect(screen.getByRole("status")).toHaveTextContent("合成法規");
+    expect(screen.getByLabelText("來源名稱")).toHaveValue("合成法規");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
