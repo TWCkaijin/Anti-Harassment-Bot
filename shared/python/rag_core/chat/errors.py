@@ -191,7 +191,7 @@ def agent_error(runtime_config, exc: Exception):
             runtime_config,
             exc,
             code="privacy_unavailable",
-            detail="隱私保護元件暫時無法使用，為保護你的資料暫停回覆",
+            detail="隱私保護元件暫時無法使用，為保護您的資料暫停回覆",
             retryable=True,
             status_code=503,
         )

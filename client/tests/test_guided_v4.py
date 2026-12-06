@@ -978,6 +978,22 @@ async def test_immediate_safety_preface_is_published_before_retrieval():
 
 
 @pytest.mark.asyncio
+async def test_immediate_safety_preface_follows_the_response_language():
+    displayed = []
+    first = legal_plan()
+    first["understanding"]["immediate_safety"] = True
+    agent = agent_for([streamed(first), streamed(final_answer())], Rag())
+
+    async def delta(text):
+        displayed.append(text)
+
+    result = await run(agent, on_reply_delta=delta, response_language="en")
+    preface = v4._SAFETY_TEXT_BY_LANGUAGE["en"]
+    assert json.loads(result.reply)["reply"].startswith(preface)
+    assert not any("立即危險" in text for text in displayed)
+
+
+@pytest.mark.asyncio
 async def test_invalid_trailing_metadata_cannot_publish_a_successful_result():
     displayed = []
     value = plan(suggested_replies=["重複", "重複"])

@@ -118,6 +118,15 @@ _SAFETY_TEXT = (
 )
 
 
+_SAFETY_TEXT_BY_LANGUAGE = {
+    "zh-TW": _SAFETY_TEXT,
+    "en": (
+        "If you are in immediate danger, move to a safe place and contact someone you trust "
+        "or local emergency services first; do not wait for this reply."
+    ),
+}
+
+
 def _supported_evidence(evidence, texts):
     return [item for item in evidence if item and any(item in text for text in texts)]
 
@@ -701,6 +710,7 @@ async def run_guided_v4(
     if response_language not in RESPONSE_LANGUAGE_INSTRUCTIONS:
         raise AgentContractError("Unsupported response language")
     validation_context = {"response_language": response_language}
+    safety_text = _SAFETY_TEXT_BY_LANGUAGE[response_language]
     context = CaseContext.model_validate(case_context or {"schema_version": 3})
     if context.schema_version != 3 or contract_version != 4:
         raise AgentContractError("v4 requires conversation summary schema 3")
@@ -871,7 +881,7 @@ async def run_guided_v4(
         )
         if understanding.immediate_safety and not safety_sent:
             safety_sent = True
-            await publish_unit({"text": _SAFETY_TEXT, "source_ids": []})
+            await publish_unit({"text": safety_text, "source_ids": []})
         return understanding
 
     async def complete(messages, *, first):
@@ -1287,7 +1297,7 @@ async def run_guided_v4(
                         "retrieval_status": retrieval_status,
                         "untrusted_retrieved_documents": documents,
                         "handoff_note": "理解摘要不是法源；依據實際條文生成自然最終回答。保留使用者編輯摘要的優先性。",
-                        "safety_preface_already_shown": _SAFETY_TEXT if safety_sent else None,
+                        "safety_preface_already_shown": safety_text if safety_sent else None,
                     },
                     ensure_ascii=False,
                 ),
