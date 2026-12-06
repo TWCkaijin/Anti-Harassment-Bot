@@ -28,7 +28,7 @@ it('does not call an all-empty model ready and exposes the actual basic-check ou
   expect(await screen.findByRole('alert')).toHaveTextContent('basic_extraction_failed');
   expect(screen.getByRole('button', { name: '執行開發集 80 則' })).toBeDisabled();
   expect(screen.getByLabelText('基本辨識檢查')).toHaveTextContent('命中 0 / 3');
-  expect(window.maskingValidationReport?.basicCheck?.passed).toBe(false);
+  await waitFor(() => expect(window.maskingValidationReport?.basicCheck?.passed).toBe(false));
   expect(window.maskingValidationReport?.scores.all.cases).toBe(0);
 });
 
