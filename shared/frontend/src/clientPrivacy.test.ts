@@ -146,3 +146,29 @@ describe("findMaskedValues", () => {
     expect(findMaskedValues("沒有個資")).toEqual([]);
   });
 });
+
+describe("names in free text", () => {
+  it.each([
+    ["我是賴清德，我想了解性騷擾防治", "我是[姓名]，我想了解性騷擾防治", "賴清德"],
+    ["我叫王小明，想問問題", "我叫[姓名]，想問問題", "王小明"],
+    ["主管陳大文一直傳訊息給我", "主管[姓名]一直傳訊息給我", "陳大文"],
+    ["同事林美玲說我很漂亮", "同事[姓名]說我很漂亮", "林美玲"],
+    ["陳大文經理摸我的肩膀", "[姓名]經理摸我的肩膀", "陳大文"],
+    ["他叫王大明，在辦公室", "他叫[姓名]，在辦公室", "王大明"],
+  ])("masks the name only where the wording says it is one: %s", (message, expected, name) => {
+    const draft = createPrivacyDraft(base(message));
+    expect(draft.request.message).toBe(expected);
+    expect(draft.findings).toEqual([{ path: ["message"], type: "姓名", count: 1 }]);
+    expect(JSON.stringify(draft.findings)).not.toContain(name);
+  });
+  it.each([
+    "我是高中生，想問問題", "我是林口人。", "老師高興地說", "我是王老師的學生", "我是學生，被老師騷擾",
+    "公司的李經理在會議上說", "高中老師摸我的肩膀", "我想了解性騷擾防治法的申訴流程",
+  ])("leaves ordinary words alone: %s", message => {
+    expect(createPrivacyDraft(base(message)).request.message).toBe(message);
+  });
+  it("lists the masked name so the user can see what was hidden", async () => {
+    const { findMaskedValues } = await import("./clientPrivacy");
+    expect(findMaskedValues("我是賴清德，電話 0912345678")).toEqual(expect.arrayContaining([{ type: "姓名", value: "賴清德" }]));
+  });
+});

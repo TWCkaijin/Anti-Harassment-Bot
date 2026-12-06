@@ -4,7 +4,7 @@
 
 import pytest
 
-from rag_core.core.anonymizer import anonymize
+from rag_core.core.anonymizer import anonymize, mask_spans
 
 
 def test_anonymize_mobile_phone():
@@ -90,3 +90,66 @@ def test_removing_identifiers_preserves_case_roles_actions_place_time_and_safety
         assert fact in result.anonymized
     assert set(result.detected_types) == {"taiwan_mobile", "email"}
     assert anonymize(result.anonymized).anonymized == result.anonymized
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("我是賴清德，我想了解性騷擾防治", "我是[姓名]，我想了解性騷擾防治"),
+        ("我叫王小明，電話0912345678", "我叫[姓名]，電話[手機號碼]"),
+        ("主管陳大文一直傳訊息給我", "主管[姓名]一直傳訊息給我"),
+        ("同事林美玲說我很漂亮", "同事[姓名]說我很漂亮"),
+        ("陳大文經理摸我的肩膀", "[姓名]經理摸我的肩膀"),
+        ("他叫王大明，在辦公室", "他叫[姓名]，在辦公室"),
+    ],
+)
+def test_names_are_masked_when_the_context_says_they_are_names(text, masked):
+    result = anonymize(text)
+    assert result.anonymized == masked
+    assert "person_name" in result.detected_types
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "我是高中生，想問問題",
+        "我是林口人。",
+        "老師高興地說",
+        "我是王老師的學生",
+        "我是學生，被老師騷擾",
+        "高中老師摸我的肩膀",
+        "我想了解性騷擾防治法的申訴流程",
+    ],
+)
+def test_ordinary_words_that_start_with_a_surname_are_not_names(text):
+    assert anonymize(text).anonymized == text
+
+
+def _ner_ready():
+    from rag_core.core import name_ner
+
+    return name_ner.is_available()
+
+
+def test_english_names_after_context_are_masked():
+    assert "Jason" not in anonymize("我是Jason，在外商公司上班").anonymized
+    assert "David" not in anonymize("我的主管 David 常常摸我").anonymized
+
+
+@pytest.mark.skipif(not _ner_ready(), reason="local NER model not installed")
+class TestLocalNer:
+    def test_masks_names_without_context(self):
+        out = anonymize("沈知夏一直傳訊息給我，我很害怕").anonymized
+        assert "沈知夏" not in out
+
+    def test_repairs_truncated_names_and_remembers_given_name(self):
+        out = anonymize("我是沈知夏。昨天知夏被叫去辦公室，沈知夏很緊張。").anonymized
+        assert "知夏" not in out and "沈" not in out
+
+    def test_common_words_survive(self):
+        text = "他說我很高興，高中生活很愉快，寶貝"
+        assert anonymize(text).anonymized == text
+
+    def test_mask_spans_reports_ner_names(self):
+        text = "陳映禾昨天傳了訊息"
+        assert any(n == "person_name" for n, _, _ in mask_spans(text))

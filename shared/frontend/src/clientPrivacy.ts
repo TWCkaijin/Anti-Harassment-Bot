@@ -69,8 +69,34 @@ function redact(value: string, path: string[], hiddenTerms: string[], findings: 
   replace(/(?<![A-Za-z0-9:])(?:[A-Fa-f0-9]{1,4}:){7}[A-Fa-f0-9]{1,4}(?![A-Za-z0-9:])/g, "[IP位址]", "IP位址");
   replace(/(?<![A-Za-z0-9:])(?:[A-Fa-f0-9]{1,4}:){0,6}[A-Fa-f0-9]{0,4}::(?:[A-Fa-f0-9]{1,4}:){0,6}[A-Fa-f0-9]{0,4}(?![A-Za-z0-9:])/g, "[IP位址]", "IP位址");
   replace(/(?:真實姓名|姓名|住家地址|聯絡地址|居住地址|地址)\s*[:：]\s*[^\n，。；;、[\]]+/g, "[姓名或地址已隱藏]", "標示的姓名或地址");
+  // Names are masked only where the wording says they are names (see NAME_RULES).
+  for (const pattern of NAME_RULES) {
+    let count = 0;
+    result = result.replace(pattern, (match: string, lead: string, name: string) => {
+      if (NOT_NAMES.test(name) || NOT_NAME_ENDINGS.test(name)) return match;
+      count += 1;
+      capture?.push({ type: "姓名", value: name });
+      return `${lead}[姓名]`;
+    });
+    if (count) findings.push({ path, type: "姓名", count });
+  }
   return result;
 }
+
+const SURNAMES = "王李張劉陳楊黃趙吳周徐孫馬朱胡林郭何高羅鄭梁謝宋唐許韓鄧曹彭曾蕭田董潘袁葉程蘇魏呂丁任沈姚盧姜崔鐘鍾譚陸汪范金石廖賴侯戴江白余游顧孟秦尹薛段麥簡柳龔杜溫方柯洪蔡施詹龐鄒錢歐池邱丘涂卓湯傅顏藍俞康黎翁紀萬連巫殷于";
+const NAME = `((?:歐陽|司馬|[${SURNAMES}])[\\u4e00-\\u9fff]{1,2})`;
+const NAME_END = "[\\s，。！？、；：,.!?」]";
+const ROLES = "主管|同事|老師|教授|經理|同學|對方|老闆|學長|學姐|學弟|學妹|室友|鄰居|客戶|組長|主任|上司|長官|助教|教官";
+// Capture 1 is context kept as written, capture 2 the name. Keep in step with
+// rag_core.core.anonymizer, which masks the same wording on the server.
+const NAME_RULES = [
+  new RegExp(`((?:我叫|我是|名叫|名字是|名字叫|姓名是|姓名為|本人是|本人叫|他叫|她叫|對方叫|那個人叫)\\s*)${NAME}(?=${NAME_END}|$)`, "g"),
+  new RegExp(`((?:${ROLES})\\s*)${NAME}(?=說|在|的|傳|寄|一直|跟|和|對|把|要|又|曾|還|都|常|就|昨天|今天|每|有|會|問|叫|約|是|也|先生|小姐|${NAME_END}|$)`, "g"),
+  new RegExp(`()${NAME}(?=先生|小姐|女士|經理|主任|教授|組長|董事長|老闆|主管|課長|科長|助理)`, "g"),
+];
+// Ordinary words that begin with a surname character, and endings of job or group words.
+const NOT_NAMES = /^(?:高中|高職|高層|高興|高度|高級|高峰|金融|白天|白色|黃色|紅色|方面|方式|方法|周末|周圍|馬上|程式|任何|許多|石油|田徑|田野|江湖|林業|何時|何況|任職|任務|任意|魏晉|連續|連結|金額|金錢|方案|方向|白領|程度|程序|謝謝|唐突|余下|萬一|萬分|于是|高一|高二|高三|高年|高低)/;
+const NOT_NAME_ENDINGS = /[生師員者人長工族職業界]$/;
 
 function freeze<T>(value: T): T {
   if (value && typeof value === "object") { Object.values(value).forEach(freeze); Object.freeze(value); }
