@@ -101,11 +101,17 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
   const reasoning = showReasoning ? message.reasoning : undefined;
   const sourceLabel = (message.contractVersion ?? 1) >= 3 ? t.citedSources : t.ragLabel;
   const isCompleteAssistant = !isUser && !isError && !isCancelled && !message.isStreaming;
+  const skillsUsed = message.skillsUsed ?? [];
   const resourceActions = isCompleteAssistant ? getSafeResourceActions(message.actionButtons) : [];
   // Older saved conversations have no reply metadata and keep their plain bubble.
   const replyAnswers = isUser && Array.isArray(message.replyContext?.answers)
     ? message.replyContext.answers.filter((item) => item && typeof item.question === "string"
       && item.question.trim() && typeof item.answer === "string" && item.answer.trim())
+      .map((item) => {
+        // The unmasked answer lives only in memory (displayContent); the stored one is masked.
+        const typed = message.displayContent?.startsWith(`${item.question}\n`) ? message.displayContent.slice(item.question.length + 1).trim() : "";
+        return typed ? { ...item, answer: typed } : item;
+      })
     : [];
   const hasRetrieval = Boolean(
     message.ragUsed?.retrieval &&
@@ -175,7 +181,8 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
   const activeSourceGroup = sourceGroups.find(({ type }) => type === activeSourceType);
   // Reply text is authoritative across contract versions. Historical section
   // metadata is only a fallback for an otherwise empty completed response.
-  const content = message.content.trim() || !isCompleteAssistant ? message.content
+  const shownText = isUser && message.displayContent ? message.displayContent : message.content;
+  const content = shownText.trim() || !isCompleteAssistant ? shownText
     : message.answerSections?.map(section => section.text.trim()).filter(Boolean).join("\n\n") ?? "";
 
   return (
@@ -228,7 +235,10 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
                 ? "bg-primary text-on-primary py-3 px-5 lg:px-6 rounded-[2rem] rounded-tr-none shadow-md"
                 : isError
                   ? "bg-error-container/30 text-error border border-error/15 p-5 lg:p-6 rounded-3xl shadow-sm"
-                  : "space-y-2 bg-surface p-5 lg:p-6 rounded-3xl border border-outline/10 shadow-sm leading-relaxed text-on-surface"
+                  : message.isStreaming && !message.content
+                    // Only the processing line is visible yet: keep the bubble slim.
+                    ? "self-start bg-surface px-4 py-1.5 rounded-2xl border border-outline/10 shadow-sm text-on-surface"
+                    : "space-y-2 bg-surface p-5 lg:p-6 rounded-3xl border border-outline/10 shadow-sm leading-relaxed text-on-surface"
           }
         `}
       >
@@ -339,7 +349,7 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
           </details>
         )}
         {/* 底部標示列 */}
-        {isCompleteAssistant && (hasRetrieval || (message.ragUsed?.status && sourceGroups.length > 0) || message.anonymized || resourceActions.length > 0) && (
+        {isCompleteAssistant && (hasRetrieval || (message.ragUsed?.status && sourceGroups.length > 0) || message.anonymized || resourceActions.length > 0 || skillsUsed.length > 0) && (
           <div className="mt-4 space-y-3 border-t border-outline/10 pt-4">
             {hasRetrieval && citedSources.length > 0 && (
               <section aria-label={t.citedSources} className="min-w-0 space-y-1.5 text-xs">
@@ -381,6 +391,24 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
                   </div>
                 </div>
               )
+            )}
+            {skillsUsed.length > 0 && (
+              <section aria-label={t.skillsUsedTitle} className="min-w-0">
+                <details className="group inline-block max-w-full overflow-hidden rounded-full border border-primary/20 open:rounded-lg bg-primary/5 text-xs text-primary open:block">
+                  <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 font-semibold hover:brightness-95 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+                    <MaterialIcon icon="auto_awesome" size={14} />
+                    <span>{t.skillsUsedTitle}</span>
+                    <span className="rounded-full bg-surface/70 px-1.5 tabular-nums">{skillsUsed.length}</span>
+                    <span className="ml-auto transition-transform duration-200 group-open:rotate-180"><MaterialIcon icon="expand_more" size={14} /></span>
+                  </summary>
+                  <div className="border-t border-primary/15 bg-surface/60 p-3 font-normal text-on-surface">
+                    <ul className="flex flex-wrap gap-1.5">
+                      {skillsUsed.map(skill => <li key={skill.id} className="rounded-md border border-outline/15 bg-surface px-2.5 py-1">{skill.name}</li>)}
+                    </ul>
+                    <p className="mt-2 text-[0.6875rem] text-on-surface/55">{t.skillsUsedCaption}</p>
+                  </div>
+                </details>
+              </section>
             )}
             {resourceActions.length > 0 && <ActionButtons actions={resourceActions} />}
             {!hasRetrieval && message.ragUsed?.status && activeSourceGroup && (

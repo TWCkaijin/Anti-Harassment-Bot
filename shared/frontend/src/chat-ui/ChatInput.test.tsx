@@ -163,6 +163,17 @@ describe("ChatInput", () => {
     await waitFor(() => expect(composer).toHaveValue(""));
   });
 
+  it("clears the sent text as soon as the reply starts, before the turn finishes", async () => {
+    const onSend = vi.fn<() => Promise<boolean>>().mockReturnValue(new Promise(() => {}));
+    const { rerender } = render(<I18nProvider><ChatInput onSend={onSend} /></I18nProvider>);
+    const composer = screen.getByPlaceholderText("請描述您的狀況或提出問題…");
+    fireEvent.change(composer, { target: { value: "已送出的訊息" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "傳送訊息" })); });
+    expect(composer).toHaveValue("已送出的訊息");
+    rerender(<I18nProvider><ChatInput onSend={onSend} isLoading /></I18nProvider>);
+    expect(composer).toHaveValue("");
+  });
+
   it("keeps the draft while confirmation is pending and prevents duplicate submissions", async () => {
     let finishConfirmation!: (approved: boolean) => void;
     const onSend = vi.fn(() => new Promise<boolean>(resolve => { finishConfirmation = resolve; }));

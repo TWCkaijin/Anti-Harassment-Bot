@@ -82,6 +82,8 @@ export interface DebugGateReview {
   local_replacement_reason?: string;
 }
 
+export interface SkillUsed { id: string; name: string }
+
 export interface MaskedPiiSpan { type: string; start: number; end: number }
 
 export interface ChatResponse {
@@ -101,6 +103,8 @@ export interface ChatResponse {
   clarifying_questions: string[];
   debug_tool_calls?: DebugToolCall[];
   debug_gate_reviews?: DebugGateReview[];
+  /** Skills (scenario scripts) that shaped this reply. */
+  skills_used?: SkillUsed[];
   contract_version?: typeof CHAT_CONTRACT_VERSION;
   context_revision?: number;
   summary_update?: SummaryUpdate | null;

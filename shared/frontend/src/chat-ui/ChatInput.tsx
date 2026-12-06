@@ -107,6 +107,22 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
     setMenuState({ key: promptKey, hidden: false, sent: false });
   };
 
+  // The turn's promise settles only when the reply ends, but once loading starts the
+  // message is already in the conversation, so the composer should not still hold it.
+  // A cancelled send (e.g. local privacy preparation) puts the stashed text back.
+  const sentText = useRef<string | null>(null);
+  const stashedDraft = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isLoading || !sendPending || sentText.current === null) return;
+    const trimmed = sentText.current;
+    sentText.current = null;
+    setValue(previous => {
+      if (previous.trim() !== trimmed) return previous;
+      stashedDraft.current = previous;
+      return "";
+    });
+  }, [isLoading, sendPending]);
+
   const handleSend = () => {
     if (disabled || isLoading || menuVisible || pendingSend.current || isReading) return;
     if (attachment && !allowImageUpload) { setImageError(t.chatImageUploadDisabledRemove); return; }
@@ -114,12 +130,21 @@ export default function ChatInput({ inputLabel, onSend, isLoading, suggestedRepl
     if ((!trimmed && !attachment) || getUserMessageValidationError(value)) return;
     pendingSend.current = true;
     setSendPending(true);
-    const finish = () => { pendingSend.current = false; setSendPending(false); };
+    sentText.current = trimmed;
+    stashedDraft.current = null;
+    const finish = () => { pendingSend.current = false; sentText.current = null; setSendPending(false); };
+    const cancelled = () => {
+      finish();
+      const stashed = stashedDraft.current;
+      stashedDraft.current = null;
+      if (stashed !== null) setValue(previous => previous === "" ? stashed : previous);
+    };
     try { settleSendOutcome(onSend(trimmed || IMAGE_ONLY_MESSAGE, attachment?.dataUrl, attachment?.dataUrl), () => {
       finish();
+      stashedDraft.current = null;
       setValue(previous => previous.trim() === trimmed ? "" : previous);
       if (attachment) removeImage(attachment);
-    }, finish); } catch { finish(); }
+    }, cancelled); } catch { cancelled(); }
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

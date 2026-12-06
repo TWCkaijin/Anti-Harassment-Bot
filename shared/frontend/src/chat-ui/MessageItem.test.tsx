@@ -367,3 +367,27 @@ it("shows no Gate block outside developer mode", () => {
   renderMessage({ ...base, role: "assistant", content: "回答" });
   expect(screen.queryByText(/內容審查（Gate）/)).not.toBeInTheDocument();
 });
+
+it("lists the skills applied to a finished reply in a collapsible chip", () => {
+  renderMessage({ ...base, role: "assistant", content: "可以撥打 113。", skillsUsed: [{ id: "call_support", name: "電話求助" }] });
+  const summary = screen.getByText("已套用技能");
+  expect(summary).toBeVisible();
+  fireEvent.click(summary);
+  expect(screen.getByText("電話求助")).toBeVisible();
+});
+
+it("shows what the user typed in their own bubble, and the masked text when no display text is kept", () => {
+  const masked: ConversationMessage = { ...base, content: "我是[姓名]，我剛剛被騷擾" };
+  const { rerender } = renderMessage(masked);
+  expect(screen.getByText("我是[姓名]，我剛剛被騷擾")).toBeVisible();
+  rerender(<I18nProvider><MessageItem message={{ ...masked, displayContent: "我是王小明，我剛剛被騷擾" }} showReasoning={false} /></I18nProvider>);
+  expect(screen.getByText("我是王小明，我剛剛被騷擾")).toBeVisible();
+  expect(screen.queryByText("我是[姓名]，我剛剛被騷擾")).not.toBeInTheDocument();
+});
+
+it("shows a typed clarification answer as a quoted question with the answer below", () => {
+  renderMessage({ ...base, content: "你與對方的關係？\n同事", replyContext: { answers: [{ question: "你與對方的關係？", answer: "同事" }], factsRevision: 1 } });
+  expect(screen.getByLabelText("回覆內容")).toBeVisible();
+  expect(screen.getByText("你與對方的關係？")).toBeVisible();
+  expect(screen.getByText("同事")).toBeVisible();
+});

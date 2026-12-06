@@ -23,10 +23,10 @@ export default function ProcessingTrace({ trace, analysis = [], reasoning = [] }
   const title = analysis.length > 0 ? t.analysisTitle : t.processingTraceTitle;
 
   return (
-    <div className="min-w-0 rounded-xl border border-outline/10 bg-surface-container-low/60 px-3 py-2 text-on-surface/70">
+    <div className="min-w-0 text-on-surface/60">
       <button
         type="button"
-        className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 text-left text-xs focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+        className="group/trace inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full py-1 pr-2 text-left text-[0.8125rem] transition-colors hover:text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         aria-label={title}
         aria-expanded={expanded}
         aria-controls={panelId}
@@ -41,12 +41,13 @@ export default function ProcessingTrace({ trace, analysis = [], reasoning = [] }
         }}
       >
         <span aria-hidden="true" className="flex shrink-0">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" focusable="false" className={`transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" focusable="false" className={`transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}>
             <path d="m6 4 4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </span>
-        <span className="font-semibold">{title}</span>
-        <span role="status" className={`ml-auto inline-flex items-center gap-1.5 ${interrupted ? "text-on-surface/75" : "text-on-surface/55"}`}>
+        <span className={`font-medium ${running ? "trace-shimmer" : ""}`}>{title}</span>
+        <span role="status" className={`inline-flex items-center gap-1.5 ${interrupted ? "text-on-surface/75" : "text-on-surface/50"}`}>
+          <span aria-hidden="true">·</span>
           <span>{t.processingOutcomes[trace.outcome]}</span>
           {running && (
             <span aria-hidden="true" className="inline-flex items-center text-primary" title="運作中">
@@ -58,7 +59,7 @@ export default function ProcessingTrace({ trace, analysis = [], reasoning = [] }
           )}
         </span>
       </button>
-      <div id={panelId} hidden={!expanded}>
+      <div id={panelId} hidden={!expanded} className="ml-[0.4375rem] mt-1 border-l border-outline/20 pb-1 pl-4">
         {reasoning.length > 0 && <section aria-label={t.reasoningTitle} className="my-3 rounded-lg border border-outline/10 bg-surface/70 p-3">
           <p className="text-xs font-semibold text-on-surface/75">{t.reasoningTitle}</p>
           <p className="mt-1 text-[0.6875rem] leading-relaxed text-on-surface/65">{t.reasoningCaption}</p>

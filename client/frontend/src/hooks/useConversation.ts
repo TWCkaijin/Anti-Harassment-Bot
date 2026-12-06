@@ -102,6 +102,14 @@ function delay(milliseconds: number, signal: AbortSignal): Promise<void> {
 
 // ── Hook ─────────────────────────────────────────────────────────────────
 
+/** The quoted question plus the answer text that follows it, so the bubble can show the reply style. */
+function replyAnswersFrom(replyContext: ReplyContext | undefined, text: string) {
+  const question = replyContext?.answers?.[0]?.question;
+  if (!question || !text.startsWith(`${question}\n`)) return [];
+  const answer = text.slice(question.length + 1).trim();
+  return answer ? [{ question, answer }] : [];
+}
+
 export function useConversation(sessionId?: string, confirmPrivacyBeforeSending = false, responseLanguage: ResponseLanguage = "zh-TW") {
   // Read at send time, so switching the interface language applies to the next message.
   const responseLanguageRef = useRef(responseLanguage);
@@ -420,13 +428,16 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
       const userMsg: ConversationMessage = {
         id: generateId(), role: "user", content: request.message, timestamp: Date.now(),
         ...(request.image_base64 ? { imageUrl: request.image_base64 } : {}),
-        ...(request.clarification_answer ? { replyContext: { answers: [], factsRevision: startingRevision, clarificationAnswer: request.clarification_answer } } : {}),
+        ...(request.clarification_answer ? { replyContext: { answers: replyAnswersFrom(replyContext, request.message), factsRevision: startingRevision, clarificationAnswer: request.clarification_answer } } : {}),
         requestKind: regenerationOriginId ? "regeneration" : typedAnswer ? "clarification" : "request",
       };
       // The browser masks before sending, so the server never sees these values.
       // Keep only what was actually removed from the approved text, on this device.
       const locallyMasked = findMaskedValues(normalizedUserInput).filter(item => !request.message.includes(item.value));
+      const displayText = connectionRef.current.clientSettings?.development_mode !== true && normalizedUserInput !== request.message && !request.image_base64 ? normalizedUserInput : undefined;
       if (locallyMasked.length) userMsg.localMaskedPii = locallyMasked;
+      // Outside dev mode the bubble keeps what the user typed; only the masked text is sent and stored.
+      if (displayText) userMsg.displayContent = displayText;
       userMsg.originRequestId = regenerationOriginId ?? (typedAnswer ? latestUserRequest(targetSession.messages)?.id : userMsg.id);
       setSessions(previous => previous.map(session => session.id === targetSessionId && isOwner() ? {
         ...session,
@@ -591,6 +602,7 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
           clarifyingQuestions: response.clarifying_questions,
           debugToolCalls: response.debug_tool_calls,
           debugGateReviews: response.debug_gate_reviews,
+          skillsUsed: Array.isArray(response.skills_used) ? response.skills_used.filter(skill => skill && typeof skill.id === "string" && typeof skill.name === "string").map(({ id, name }) => ({ id, name })) : undefined,
           contractVersion: response.contract_version,
           clarification: response.clarification,
           analysis: response.analysis,

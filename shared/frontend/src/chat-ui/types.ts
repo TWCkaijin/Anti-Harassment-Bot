@@ -8,6 +8,7 @@ import type {
   ClarificationAnswer,
   DebugToolCall,
   DebugGateReview,
+  SkillUsed,
   RagInfo,
   ReasoningEntry,
 } from "../api";
@@ -30,6 +31,8 @@ export interface ConversationMessage {
   maskedPiiTypes?: string[];
   /** Values the browser masked before sending this user message; kept in memory only, never persisted. */
   localMaskedPii?: { type: string; value: string }[];
+  /** What the user typed, shown in their own bubble outside dev mode; in memory only, never persisted. */
+  displayContent?: string;
   /** Spans in the preceding user message (code-point offsets). */
   maskedPii?: { type: string; start: number; end: number }[];
   ragUsed?: RagInfo;
@@ -46,6 +49,7 @@ export interface ConversationMessage {
   clarifyingQuestions?: string[];
   debugToolCalls?: DebugToolCall[];
   debugGateReviews?: DebugGateReview[];
+  skillsUsed?: SkillUsed[];
   imageUrl?: string; // 圖片預覽網址 (僅 frontend 顯示用)
   replyContext?: ReplyContext;
   clarification?: Clarification | null;

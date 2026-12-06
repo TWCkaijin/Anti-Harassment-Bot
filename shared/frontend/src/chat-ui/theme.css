@@ -408,3 +408,22 @@ input[type="radio"] {
   background: var(--color-primary-container);
   font-weight: 800;
 }
+
+/* Running processing-trace label: a soft light sweep instead of a heavy spinner box. */
+.trace-shimmer {
+  --trace-base: color-mix(in srgb, var(--color-on-surface) 60%, transparent);
+  background: linear-gradient(90deg, var(--trace-base) 0%, var(--trace-base) 40%, var(--color-primary) 50%, var(--trace-base) 60%, var(--trace-base) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: trace-shimmer 2s linear infinite;
+}
+@keyframes trace-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-shimmer { animation: none; background: none; color: inherit; -webkit-text-fill-color: currentColor; }
+}

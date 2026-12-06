@@ -137,6 +137,7 @@ def client_settings(config: RuntimeConfig) -> dict[str, Any]:
         "contract_version": 4,
         "enable_image_upload": image_upload_enabled(config),
         "enable_client_privacy_review": config.enable_client_privacy_review,
+        "development_mode": config.development_mode,
         "enable_reasoning_display": config.enable_reasoning_display
         and config.pipeline["enable_analysis"],
         "pipeline": {
