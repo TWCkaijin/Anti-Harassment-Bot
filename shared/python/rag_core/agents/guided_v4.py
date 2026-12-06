@@ -217,7 +217,7 @@ async def _retrieve_v4(
     if masking_enabled:
         from rag_core.core.anonymizer import anonymize
 
-        masked = anonymize(query)
+        masked = anonymize(query, ner=config.enable_name_ner)
         query, masked_types = masked.anonymized, masked.detected_types
     types = _retrieval_types(retrieval, understanding, require_law=require_law)
     if diagnostics is not None:

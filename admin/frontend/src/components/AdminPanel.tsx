@@ -50,6 +50,7 @@ const emptyConfig: RuntimeConfig = {
   rag_retrieval_top_k: 3,
   rag_distance_threshold: null,
   enable_anonymization: true,
+  enable_name_ner: false,
   temperature: 0.2,
   top_p: 1,
   max_tokens: 1200,

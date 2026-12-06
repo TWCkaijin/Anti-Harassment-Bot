@@ -32,8 +32,10 @@ def create_app() -> Flask:
     """Build the public application without registering administrator routes."""
     initialize_firebase()
     if os.environ.get("K_SERVICE"):
-        # Deployed runtime: names must be masked by NER too, or the service does not start.
-        os.environ.setdefault("NAME_NER_REQUIRED", "1")
+        # Deployed runtime: load the NER weights in the background so the admin switch
+        # (enable_name_ner) takes effect without a slow first request. Set NAME_NER_REQUIRED=1
+        # to force NER on and refuse to start without it.
+        name_ner.preload()
     name_ner.check_startup()
 
     # ── Flask 應用程式 ─────────────────────────────────────────────────────────

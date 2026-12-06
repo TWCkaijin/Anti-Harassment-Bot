@@ -65,6 +65,7 @@ WRITABLE_FIELDS = {
     "rag_retrieval_top_k",
     "rag_distance_threshold",
     "enable_anonymization",
+    "enable_name_ner",
     "rag_collections",
     "maintenance_message",
     "enable_image_upload",
@@ -105,6 +106,7 @@ class RuntimeConfig:
     enable_client_privacy_review: bool = True
     development_mode: bool = False
     enable_reasoning_display: bool = False
+    enable_name_ner: bool = False
     rag_distance_threshold: float | None = None
     source: str = "defaults"
     updated_at: str | None = None
@@ -320,6 +322,7 @@ def _build_config(doc_data: dict[str, Any] | None, source: str) -> RuntimeConfig
         ),
         enable_client_privacy_review=validated.get("enable_client_privacy_review", True),
         enable_reasoning_display=validated.get("enable_reasoning_display", False),
+        enable_name_ner=validated.get("enable_name_ner", False),
         development_mode=(
             False
             if settings.environment == "production"
@@ -368,6 +371,7 @@ def get_runtime_config(force_refresh: bool = False, *, strict: bool = False) -> 
         safe_fallback = replace(
             fallback,
             enable_anonymization=True,
+            enable_name_ner=True,
             development_mode=False,
             enable_image_upload=False,
             enable_client_privacy_review=True,
@@ -547,6 +551,7 @@ def validate_runtime_config_update(payload: dict[str, Any]) -> dict[str, Any]:
             "gate_enabled",
             "rag_rerank_enabled",
             "enable_anonymization",
+            "enable_name_ner",
             "enable_image_upload",
             "enable_client_privacy_review",
             "development_mode",
@@ -586,6 +591,7 @@ def _default_runtime_document() -> dict[str, Any]:
         "rag_retrieval_top_k": settings.rag_retrieval_top_k,
         "rag_distance_threshold": None,
         "enable_anonymization": settings.enable_anonymization,
+        "enable_name_ner": False,
         "rag_collections": _default_rag_collections(),
         "maintenance_message": "",
         "enable_image_upload": False,

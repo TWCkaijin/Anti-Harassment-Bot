@@ -205,6 +205,7 @@ export interface RuntimeConfig {
   rag_retrieval_top_k: number;
   rag_distance_threshold: number | null;
   enable_anonymization: boolean;
+  enable_name_ner?: boolean;
   temperature: number;
   top_p: number;
   max_tokens: number;
@@ -248,6 +249,7 @@ export type RuntimeConfigUpdate = Partial<
     | "rag_retrieval_top_k"
     | "rag_distance_threshold"
     | "enable_anonymization"
+    | "enable_name_ner"
     | "temperature"
     | "top_p"
     | "max_tokens"

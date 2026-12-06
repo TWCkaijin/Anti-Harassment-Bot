@@ -70,15 +70,34 @@ function redact(value: string, path: string[], hiddenTerms: string[], findings: 
   replace(/(?<![A-Za-z0-9:])(?:[A-Fa-f0-9]{1,4}:){0,6}[A-Fa-f0-9]{0,4}::(?:[A-Fa-f0-9]{1,4}:){0,6}[A-Fa-f0-9]{0,4}(?![A-Za-z0-9:])/g, "[IP位址]", "IP位址");
   replace(/(?:真實姓名|姓名|住家地址|聯絡地址|居住地址|地址)\s*[:：]\s*[^\n，。；;、[\]]+/g, "[姓名或地址已隱藏]", "標示的姓名或地址");
   // Names are masked only where the wording says they are names (see NAME_RULES).
+  const knownNames = new Set<string>();
   for (const pattern of NAME_RULES) {
     let count = 0;
     result = result.replace(pattern, (match: string, lead: string, name: string) => {
       if (NOT_NAMES.test(name) || NOT_NAME_ENDINGS.test(name)) return match;
       count += 1;
+      knownNames.add(name);
       capture?.push({ type: "姓名", value: name });
       return `${lead}[姓名]`;
     });
     if (count) findings.push({ path, type: "姓名", count });
+  }
+  // Once a name is known, mask its other mentions too (full name, and the given name of a
+  // three-character name), because the wording that revealed it is now gone.
+  const mentions = new Set(knownNames);
+  knownNames.forEach(name => { if (name.length === 3 && SURNAMES.includes(name[0])) mentions.add(name.slice(1)); });
+  let remembered = 0;
+  [...mentions].sort((a, b) => b.length - a.length).forEach(mention => {
+    const parts = result.split(mention);
+    if (parts.length > 1) {
+      result = parts.join("[姓名]");
+      remembered += parts.length - 1;
+      capture?.push({ type: "姓名", value: mention });
+    }
+  });
+  if (remembered) {
+    const existing = findings.find(item => item.type === "姓名" && item.path === path);
+    if (existing) existing.count += remembered; else findings.push({ path, type: "姓名", count: remembered });
   }
   return result;
 }

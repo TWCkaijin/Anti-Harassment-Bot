@@ -232,8 +232,6 @@ def _load() -> bool:
     with _lock:
         if _state["loaded"]:
             return _state["model"] is not None
-        if not is_enabled():
-            return False
         _state["loaded"] = True
         try:
             _state["model"] = _build()
@@ -245,7 +243,7 @@ def _load() -> bool:
 
 
 def is_available() -> bool:
-    return _load()
+    return is_enabled() and _load()
 
 
 def check_startup() -> None:
@@ -319,9 +317,20 @@ def _repair(text: str, start: int, end: int, is_surname, is_word) -> tuple[int, 
     return start, end
 
 
-def find_names(text: str, is_surname, is_word) -> list[tuple[int, int]]:
-    """Return repaired (start, end) person spans, or [] when the model is unavailable."""
+def preload() -> None:
+    """Warm the model in the background so the first masked request does not wait for it."""
+    threading.Thread(target=_load, name="name-ner-preload", daemon=True).start()
+
+
+def find_names(text: str, is_surname, is_word, wanted: bool | None = None) -> list[tuple[int, int]]:
+    """Return repaired (start, end) person spans, or [] when NER is off or unavailable.
+
+    ``wanted`` is the admin switch; ``None`` falls back to the environment. A required
+    deployment (``NAME_NER_REQUIRED``) uses NER whatever the switch says.
+    """
     if not text:
+        return []
+    if not (is_required() or (is_enabled() if wanted is None else wanted)):
         return []
     if not _load():
         if is_required():

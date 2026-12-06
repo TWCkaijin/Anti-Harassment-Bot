@@ -167,6 +167,14 @@ describe("names in free text", () => {
   ])("leaves ordinary words alone: %s", message => {
     expect(createPrivacyDraft(base(message)).request.message).toBe(message);
   });
+  it("masks later mentions of a name once the wording has revealed it", () => {
+    const draft = createPrivacyDraft(base("我是沈知夏。昨天知夏被叫去辦公室，沈知夏很緊張。"));
+    expect(draft.request.message).toBe("我是[姓名]。昨天[姓名]被叫去辦公室，[姓名]很緊張。");
+    expect(draft.findings).toEqual([{ path: ["message"], type: "姓名", count: 3 }]);
+  });
+  it("does not invent a name when nothing revealed one", () => {
+    expect(createPrivacyDraft(base("知夏被叫去辦公室")).request.message).toBe("知夏被叫去辦公室");
+  });
   it("lists the masked name so the user can see what was hidden", async () => {
     const { findMaskedValues } = await import("./clientPrivacy");
     expect(findMaskedValues("我是賴清德，電話 0912345678")).toEqual(expect.arrayContaining([{ type: "姓名", value: "賴清德" }]));

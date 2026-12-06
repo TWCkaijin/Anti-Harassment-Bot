@@ -196,5 +196,24 @@ class TestLocalNer:
         text = "他說我很高興，高中生活很愉快，寶貝"
         assert anonymize(text).anonymized == text
 
+    def test_the_admin_switch_decides_whether_ner_runs(self, ner_model):
+        text = "沈知夏一直傳訊息給我"
+        assert "沈知夏" not in anonymize(text, ner=True).anonymized
+        assert anonymize(text, ner=False).anonymized == text
+
     def test_mask_spans_reports_ner_names(self, ner_model):
         assert any(n == "person_name" for n, _, _ in mask_spans("陳映禾昨天傳了訊息"))
+
+
+def test_runtime_config_carries_the_ner_switch():
+    from rag_core.core import runtime_config as module
+
+    assert module._build_config({}, source="defaults").enable_name_ner is False
+    configured = module._build_config({"enable_name_ner": True}, source="firestore")
+    assert configured.enable_name_ner is True
+    assert (
+        module.resolve_runtime_config(configured, {"enable_name_ner": False}).enable_name_ner
+        is False
+    )
+    with pytest.raises(ValueError, match="boolean"):
+        module.resolve_runtime_config(configured, {"enable_name_ner": "yes"})

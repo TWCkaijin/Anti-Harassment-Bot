@@ -154,6 +154,8 @@ export default function SystemSettings({
 
       <SettingsSection id="settings-privacy" icon="shield_with_heart" title="隱私遮罩" description="瀏覽器會先遮罩文字再送出；這裡控制後端的第二層遮罩。">
         <Toggle label="後端 PII 遮罩（第二層）" checked={config.enable_anonymization} onChange={(checked) => set({ enable_anonymization: checked })} />
+        <Toggle label="姓名辨識模型（本機 NER，補強第二層）" checked={config.enable_name_ner ?? false} onChange={(checked) => set({ enable_name_ner: checked })} />
+        <p className="text-xs text-on-surface/60">啟用後，後端會用本機模型找出沒有語境提示的姓名，伺服器啟動時才從作者來源下載權重。模型載入失敗時只用規則；若部署設定 NAME_NER_REQUIRED=1，這個開關不影響，一律啟用且失敗即停止服務。</p>
         <MaskScopeFields value={pipeline} onChange={(next) => set({ pipeline: next })} maskingEnabled={config.enable_anonymization} />
       </SettingsSection>
 

@@ -138,7 +138,9 @@ async def run_chat_turn(
     )
     options.setdefault(
         "build_refusal_payload",
-        lambda reply: gate_refusal_payload(reply, session_id, was_anonymized, req_obj),
+        lambda reply: gate_refusal_payload(
+            reply, session_id, was_anonymized, req_obj, ner=runtime_config.enable_name_ner
+        ),
     )
     # Developer mode shows each Gate review (stage, decision, confidence, threshold).
     # Entries hold categories and numbers only, never request or reply text.

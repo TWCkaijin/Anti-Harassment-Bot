@@ -193,9 +193,11 @@ def _is_common_word(chunk: str) -> bool:
     return bool(_NOT_NAMES.match(chunk) or _NOT_NAME_ENDINGS.search(chunk))
 
 
-def _extra_name_spans(text: str, known: list[tuple[int, int]]) -> list[tuple[int, int]]:
+def _extra_name_spans(
+    text: str, known: list[tuple[int, int]], ner: bool | None = None
+) -> list[tuple[int, int]]:
     """NER names plus every other occurrence of a name already found (full or given name)."""
-    seeds = [*known, *name_ner.find_names(text, _is_surname, _is_common_word)]
+    seeds = [*known, *name_ner.find_names(text, _is_surname, _is_common_word, ner)]
     if not seeds:
         return []
     needles: set[str] = set()
@@ -220,13 +222,16 @@ def _extra_name_spans(text: str, known: list[tuple[int, int]]) -> list[tuple[int
 # ── 主要匿名化函式 ───────────────────────────────────────────────────────────
 
 
-def anonymize(text: str, rules: list[PIIRule] | None = None) -> AnonymizationResult:
+def anonymize(
+    text: str, rules: list[PIIRule] | None = None, *, ner: bool | None = None
+) -> AnonymizationResult:
     """
     對輸入文字執行 PII 匿名化。
 
     Args:
         text: 原始使用者輸入
         rules: 自訂 PII 規則（預設使用內建規則集）
+        ner: 是否使用本機姓名 NER（None 時看環境變數）
 
     Returns:
         AnonymizationResult 包含匿名化後的文字及偵測到的 PII 類型清單
@@ -237,7 +242,7 @@ def anonymize(text: str, rules: list[PIIRule] | None = None) -> AnonymizationRes
 
     if rules is None:
         known = [(s, e) for n, s, e in mask_spans(text, _RULES) if n == "person_name"]
-        spans = _extra_name_spans(text, known)
+        spans = _extra_name_spans(text, known, ner)
         if spans:
             for start, end in reversed(spans):
                 result = result[:start] + "[姓名]" + result[end:]
@@ -270,7 +275,9 @@ def anonymize(text: str, rules: list[PIIRule] | None = None) -> AnonymizationRes
     )
 
 
-def mask_spans(text: str, rules: list[PIIRule] | None = None) -> list[tuple[str, int, int]]:
+def mask_spans(
+    text: str, rules: list[PIIRule] | None = None, *, ner: bool | None = None
+) -> list[tuple[str, int, int]]:
     """Positions (code-point offsets) that anonymize() would mask; never the values."""
     spans: list[tuple[str, int, int]] = []
     for rule in rules if rules is not None else _RULES:
@@ -283,7 +290,7 @@ def mask_spans(text: str, rules: list[PIIRule] | None = None) -> list[tuple[str,
             spans.append((rule.name, start, end))
     if rules is None:
         known = [(s, e) for n, s, e in spans if n == "person_name"]
-        for start, end in _extra_name_spans(text, known):
+        for start, end in _extra_name_spans(text, known, ner):
             if not any(start < e and s < end for n, s, e in spans if n != "person_name"):
                 spans = [
                     x

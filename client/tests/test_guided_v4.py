@@ -936,7 +936,7 @@ async def test_pii_query_before_after_is_diagnostics_only(monkeypatch):
     monkeypatch.setattr(
         anonymizer,
         "anonymize",
-        lambda value: SimpleNamespace(
+        lambda value, **_: SimpleNamespace(
             anonymized=value.replace("student@example.com", "[EMAIL]"),
             detected_types=["email"],
         ),
