@@ -70,14 +70,18 @@ from rag_core.core.chat_response import (
     ASSISTANT_REPLY_MAX_LENGTH,
     AssistantChatResponse,
 )
+from rag_core.core.chat_response import action_key as _action_key
 from rag_core.core.clarification_tokens import sign_clarification, validate_clarification_answer
 from rag_core.core.official_contacts import contact_catalog, official_contact_reply
 from rag_core.core.runtime_config import get_runtime_config
 from rag_core.core.scenario_scripts import (
+    ScenarioScript,
     available_actions,
     format_scenario_instruction,
+    format_skill_prompt,
     get_matching_scenario_scripts,
     get_scenario_scripts,
+    select_skills_for_prompt,
 )
 from rag_core.core.streaming_reply import MAX_STREAM_RESPONSE_LENGTH, StreamReplyError
 from rag_core.core.streaming_units import AnswerUnitJSONDecoder
@@ -615,6 +619,58 @@ FIXED_REPLY_TEXT = {
 }
 
 
+def clean_suggested_replies(replies, response_language="zh-TW"):
+    """Keep only things the *user* could say; models sometimes put assistant sentences here."""
+
+    def user_voice(text):
+        if not re.search(r"[\u4e00-\u9fff]", text):
+            return True
+        return not re.search(
+            r"您|請(?:立即|儘速|務必|先|勿|不要|提供|說明|撥打|聯絡)|協助您|為您", text
+        )
+
+    kept = []
+    for reply in replies:
+        text = reply.strip().rstrip("。.")
+        if text and user_voice(text):
+            kept.append(text)
+    if len(kept) < 2:
+        fallback = FIXED_REPLY_TEXT[response_language]["contact_suggestions"]
+        kept += [item for item in fallback if item not in kept]
+    return kept[:4]
+
+
+def _skills_used(scripts, action_buttons, chosen_ids=()) -> list[dict[str, str]]:
+    """Skills the model said it followed, plus the owner of each offered button.
+
+    Several skills can share one button (e.g. 113). It is credited to a chosen
+    skill that has it, otherwise only to the first (highest-priority) owner.
+    """
+    chosen = set(chosen_ids)
+    owned = {
+        script.script_id: {_action_key(action.public_dict()) for action in script.actions}
+        for script in scripts
+    }
+    credited = {script.script_id for script in scripts if script.script_id in chosen}
+    for key in {_action_key(button) for button in action_buttons}:
+        if not any(key in owned[script_id] for script_id in credited):
+            owner = next((s.script_id for s in scripts if key in owned[s.script_id]), None)
+            if owner:
+                credited.add(owner)
+    return [
+        {"id": script.script_id, "name": script.name}
+        for script in scripts
+        if script.script_id in credited
+    ]
+
+
+def _skill_named(script_id: str) -> list[dict[str, str]]:
+    script: ScenarioScript | None = next(
+        (item for item in get_scenario_scripts() if item.script_id == script_id), None
+    )
+    return [{"id": script.script_id, "name": script.name}] if script else []
+
+
 async def run_guided_v4(
     rag,
     client,
@@ -1009,7 +1065,7 @@ async def run_guided_v4(
             metrics["model_ms"] += (monotonic() - started) * 1000
 
     async def direct_answer(
-        reply, route, analysis_summary, *, suggestions, actions=(), limitations=()
+        reply, route, analysis_summary, *, suggestions, actions=(), limitations=(), skills=()
     ):
         metrics["route"] = route
         await progress("validating")
@@ -1059,6 +1115,7 @@ async def run_guided_v4(
                 "analysis": analyses,
                 "execution": metrics,
                 "retrieval": {"status": "not_requested", "data_types": [], "sources": []},
+                "skills": list(skills),
             },
         )
 
@@ -1078,6 +1135,7 @@ async def run_guided_v4(
             "本輪聯絡電話採用已核對的官方資料。",
             suggestions=FIXED_REPLY_TEXT[response_language]["contact_suggestions"],
             actions=actions,
+            skills=_skill_named("call_support"),
         )
     if (
         not history
@@ -1094,14 +1152,16 @@ async def run_guided_v4(
             suggestions=FIXED_REPLY_TEXT[response_language]["missing_prior_suggestions"],
             limitations=["未取得可核對的目標或官方法源。"],
         )
-    scripts = (
-        get_matching_scenario_scripts(
+    # Every enabled skill is offered to the model, which picks by meaning and
+    # reports its choice in plan.skill_ids (see select_skills_for_prompt).
+    scripts, listed_scripts = (
+        select_skills_for_prompt(
+            test_catalog if test_catalog is not None else get_scenario_scripts(),
             context.summary if regenerate_from_summary else user_message,
-            history=None if regenerate_from_summary else history,
-            **({"catalog": test_catalog} if test_catalog is not None else {}),
+            None if regenerate_from_summary else history,
         )
         if pipeline.get("enable_skills", True)
-        else []
+        else ((), ())
     )
     approved_phones = frozenset(
         re.sub(r"\D", "", contact.phone) for contact in contact_catalog()[1]
@@ -1124,8 +1184,8 @@ async def run_guided_v4(
             + datetime.now(ZoneInfo("Asia/Taipei")).date().isoformat(),
         },
     ]
-    if scripts:
-        messages.append({"role": "system", "content": format_scenario_instruction(scripts)})
+    if scripts or listed_scripts:
+        messages.append({"role": "system", "content": format_skill_prompt(scripts, listed_scripts)})
     messages.append(
         {
             "role": "system",
@@ -1178,6 +1238,19 @@ async def run_guided_v4(
         }
     )
     plan = await complete(messages, first=True)
+    if rag_enabled and plan.requires_synthesis and plan.retrieval is None:
+        # The contract asks for a query on every legal synthesis, but the model
+        # sometimes omits it; answering without sources would drop citations.
+        plan = plan.model_copy(
+            update={
+                "retrieval": RetrievalRequest(
+                    query=(context.summary if regenerate_from_summary else user_message)[:2000]
+                    or "性騷擾防治",
+                    data_types=["law", "remedy"],
+                )
+            }
+        )
+        metrics["retrieval_query_fallback"] = True
     if understood is None:
         await publish_understanding(plan.understanding.model_dump())
     retrieval_status = "disabled" if not rag_enabled else "not_requested"
@@ -1260,7 +1333,7 @@ async def run_guided_v4(
         "reply": "\n\n".join(item["text"] for item in checked_units),
         "emotion": answer.emotion,
         "emotion_color": answer.emotion_color,
-        "suggested_replies": answer.suggested_replies,
+        "suggested_replies": clean_suggested_replies(answer.suggested_replies, response_language),
         "action_buttons": [action.model_dump() for action in answer.action_buttons],
         "interaction_mode": "clarify" if question else "answer",
         "clarifying_questions": [question["question"]] if question else [],
@@ -1315,6 +1388,9 @@ async def run_guided_v4(
                 "data_types": searched_types,
                 "sources": sources,
             },
+            "skills": _skills_used(
+                (*scripts, *listed_scripts), payload["action_buttons"], plan.skill_ids
+            ),
             **({"reasoning": reasoning} if reasoning else {}),
         },
     )

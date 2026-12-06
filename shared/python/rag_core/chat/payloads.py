@@ -221,6 +221,11 @@ def response_payload(
         )
         if "retrieval" in guidance:
             payload["rag_used"]["retrieval"] = guidance["retrieval"]
+        payload["skills_used"] = [
+            {"id": str(item["id"]), "name": str(item["name"])}
+            for item in guidance.get("skills", [])
+            if isinstance(item, dict) and item.get("id") and item.get("name")
+        ][:6]
     elif result.guidance:
         payload.update(result.guidance)
     if payload.get("contract_version") == 4:

@@ -419,6 +419,7 @@ async def test_default_reasoning_display_off_excludes_provider_text_but_keeps_ef
 @pytest.fixture(autouse=True)
 def no_external_skills(monkeypatch):
     monkeypatch.setattr(v4, "get_matching_scenario_scripts", lambda *args, **kwargs: ())
+    monkeypatch.setattr(v4, "get_scenario_scripts", lambda *args, **kwargs: ())
 
 
 def test_unit_parser_publishes_complete_object_before_response_finishes():
@@ -1882,3 +1883,117 @@ async def test_model_written_other_option_is_dropped_instead_of_failing_the_repl
         "reason": "reserved_option",
         "action": "discarded",
     } in diagnostics["metadata_validation"]
+
+
+@pytest.mark.asyncio
+async def test_legal_synthesis_without_a_query_still_retrieves_the_user_message():
+    agent = agent_for(
+        [
+            response({**legal_plan(), "retrieval": None}),
+            response(final_answer(answer_units=[{"text": "可參考條文。", "source_ids": []}])),
+        ]
+    )
+    result = await run(agent, user_message="性騷擾的罰則是什麼")
+    assert agent.rag.calls[0][0] == "性騷擾的罰則是什麼"
+    assert result.guidance["execution"]["route"] == "understand_retrieve_answer"
+
+
+def test_inline_markdown_lists_get_their_own_lines():
+    from rag_core.agents.v4_contract import AnswerUnit
+
+    unit = AnswerUnit(text="### 1. 內部申訴（職場） 1. **向雇主申訴**。 2. 期限 - 2 年。 - 3 年。")
+    assert unit.text == "### 1. 內部申訴（職場）\n1. **向雇主申訴**。\n2. 期限\n- 2 年。\n- 3 年。"
+    assert (
+        AnswerUnit(text="section 2. applies; well - known").text
+        == "section 2. applies; well - known"
+    )
+
+
+def test_skills_used_lists_chosen_skills_and_offered_buttons():
+    def action(**value):
+        return SimpleNamespace(public_dict=lambda: value)
+
+    scripts = [
+        SimpleNamespace(
+            script_id="call_support",
+            name="電話求助",
+            actions=[action(action="tel", phone_number="113")],
+        ),
+        SimpleNamespace(
+            script_id="official_website",
+            name="官方網站入口",
+            actions=[action(action="url", url="https://www.pthg.gov.tw/")],
+        ),
+        SimpleNamespace(script_id="evidence_tips", name="保存證據", actions=[]),
+        SimpleNamespace(script_id="emotional_support", name="情緒支持", actions=[]),
+    ]
+    used = v4._skills_used(
+        scripts, [{"action": "tel", "phone_number": "113"}], ["evidence_tips", "unknown"]
+    )
+    assert used == [
+        {"id": "call_support", "name": "電話求助"},
+        {"id": "evidence_tips", "name": "保存證據"},
+    ]
+    shared = [
+        *scripts[:1],
+        SimpleNamespace(
+            script_id="immediate_safety",
+            name="立即安全",
+            actions=[action(action="tel", phone_number="113")],
+        ),
+    ]
+    button = [{"action": "tel", "phone_number": "113"}]
+    assert [s["id"] for s in v4._skills_used(shared, button)] == ["call_support"]
+    assert [s["id"] for s in v4._skills_used(shared, button, ["immediate_safety"])] == [
+        "immediate_safety"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_model_sees_every_enabled_skill_and_reports_its_choice(monkeypatch):
+    from rag_core.core.scenario_scripts import ScenarioScript
+
+    def skill(script_id, name, keyword):
+        return ScenarioScript(script_id, name, True, 50, (keyword,), f"{name}的情境指引。", ())
+
+    catalog = (
+        skill("evidence_tips", "保存證據", "截圖"),
+        skill("emotional_support", "情緒支持", "崩潰"),
+    )
+    monkeypatch.setattr(v4, "get_scenario_scripts", lambda *a, **k: catalog)
+    agent = agent_for([response(plan(skill_ids=["evidence_tips", "not_a_skill"]))])
+    result = await run(
+        agent, runtime_config=fake_runtime_config(), user_message="他一直傳奇怪的訊息給我"
+    )
+    system = "\n".join(
+        m["content"]
+        for m in agent.client.chat.completions.calls[0]["messages"]
+        if m["role"] == "system"
+    )
+    # Neither keyword is in the message, yet both skills are offered in full.
+    assert "保存證據的情境指引" in system and "情緒支持的情境指引" in system
+    assert result.guidance["skills"] == [{"id": "evidence_tips", "name": "保存證據"}]
+
+
+def test_large_skill_catalogs_fall_back_to_keywords_plus_a_name_list():
+    from rag_core.core import scenario_scripts as module
+
+    big = "很長的指引。" * 400
+    catalog = tuple(
+        module.ScenarioScript(f"skill_{i}", f"技能{i}", True, 50, (f"詞{i}",), big, ())
+        for i in range(5)
+    )
+    full, listed = module.select_skills_for_prompt(catalog, "我想問詞2")
+    assert [s.script_id for s in full] == ["skill_2"]
+    assert len(listed) == 4
+    prompt = module.format_skill_prompt(full, listed)
+    assert "skill_0：技能0" in prompt and prompt.count("很長的指引") > 1
+
+
+def test_suggested_replies_drop_assistant_sentences_and_fall_back():
+    from rag_core.agents.guided_v4 import clean_suggested_replies
+
+    bad = ["我需要更多資訊才能協助您。", "如果您現在有危險，請立即撥打110或113。"]
+    assert clean_suggested_replies(bad) == ["我想了解申訴管道", "我想先整理情況"]
+    mixed = ["我想了解申訴管道。", "請您提供更多資訊", "發生在學校"]
+    assert clean_suggested_replies(mixed) == ["我想了解申訴管道", "發生在學校"]

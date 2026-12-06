@@ -749,3 +749,56 @@ def test_official_contact_reply_follows_the_interface_language():
     }
     assert fixed_short_refusal("out_of_scope") == FIXED_SHORT_REFUSALS["out_of_scope"]
     assert fixed_short_refusal("out_of_scope", "en").startswith("Sorry")
+
+
+REMEDY_LINK = "https://www.pthg.gov.tw/planlab/News_Content.aspx?n=2EA6&s=9AD8"
+
+
+def remedy_source():
+    return {
+        "doc_id": "rag_remedies/r1",
+        "type": "remedy",
+        "label": "職場性騷擾",
+        "source_url": None,
+    }
+
+
+def checked_links(text, content, *, sources=None):
+    remedy = remedy_source()
+    unit = SimpleNamespace(text=text, source_ids=[remedy["doc_id"]])
+    documents = [{"source": remedy, "content": content}]
+    return check_answer_units(
+        [unit], sources or [remedy], "合成問題", documents=documents, trusted_action_urls=()
+    )[0]
+
+
+def test_link_printed_in_a_retrieved_remedy_document_is_kept():
+    content = f"- [指導手冊]({REMEDY_LINK})"
+    unit = checked_links(f"可查閱[指導手冊]({REMEDY_LINK})。", content)
+    assert REMEDY_LINK in unit["text"] and "待核對" not in unit["text"]
+    assert unit["source_ids"] == ["rag_remedies/r1"]
+    bare = checked_links(f"網址：{REMEDY_LINK}", content)
+    assert f"(<{REMEDY_LINK}>)" in bare["text"]
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://www.pthg.gov.tw/other-page",  # not written in the document
+        "http://www.pthg.gov.tw/planlab/News_Content.aspx?n=2EA6&s=9AD8",  # not https
+        "https://evil.example.com/x",  # not a government host
+    ],
+)
+def test_ungrounded_links_are_dropped_without_a_placeholder(link):
+    unit = checked_links(f"可查閱[手冊]({link})。", f"- [指導手冊]({REMEDY_LINK})")
+    assert link not in unit["text"] and "待核對" not in unit["text"]
+    assert unit["text"] == "可查閱手冊。"
+    bare = checked_links(f"- **勞工局**： {link}\n- **其他**（{link}）", "")
+    assert link not in bare["text"] and "待核對" not in bare["text"]
+    assert "（）" not in bare["text"]
+
+
+def test_off_domain_link_inside_a_remedy_document_is_not_trusted():
+    link = "https://example.com/guide"
+    unit = checked_links(f"可查閱[手冊]({link})。", f"- [手冊]({link})")
+    assert link not in unit["text"] and "待核對" not in unit["text"]
