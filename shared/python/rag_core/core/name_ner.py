@@ -25,6 +25,15 @@ _FUNCTION_CHARS = set(
     "說的是有在了也都就還又和跟對把被給叫會要不很好那這我你他她它們請想去來到從但而或與及並"
 )
 
+
+class NameNerUnavailable(RuntimeError):
+    """Raised instead of silently skipping NER when ``NAME_NER_REQUIRED`` is on."""
+
+
+def is_required() -> bool:
+    return os.environ.get("NAME_NER_REQUIRED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 _lock = threading.Lock()
 _state: dict[str, object] = {"loaded": False, "session": None, "vocab": None}
 
@@ -67,6 +76,15 @@ def _load() -> bool:
 
 def is_available() -> bool:
     return _load()
+
+
+def check_startup() -> None:
+    """Refuse to start a service that must mask names with NER but cannot load it."""
+    if is_required() and not _load():
+        raise NameNerUnavailable(
+            "NAME_NER_REQUIRED is set but the NER model or onnxruntime is unavailable "
+            f"(model dir: {_model_dir()})"
+        )
 
 
 def _raw_spans(text: str) -> list[tuple[int, int]]:
@@ -139,11 +157,17 @@ def _repair(text: str, start: int, end: int, is_surname, is_word) -> tuple[int, 
 
 def find_names(text: str, is_surname, is_word) -> list[tuple[int, int]]:
     """Return repaired (start, end) person spans, or [] when the model is unavailable."""
-    if not text or not _load():
+    if not text:
+        return []
+    if not _load():
+        if is_required():
+            raise NameNerUnavailable("Name NER is required but the model is not available")
         return []
     try:
         repaired = [_repair(text, s, e, is_surname, is_word) for s, e in _raw_spans(text)]
     except Exception as exc:  # noqa: BLE001
+        if is_required():
+            raise NameNerUnavailable("Name NER is required but inference failed") from exc
         logger.warning("Name NER failed, using rules only: %s", exc)
         return []
     merged: list[tuple[int, int]] = []

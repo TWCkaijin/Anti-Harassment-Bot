@@ -153,3 +153,18 @@ class TestLocalNer:
     def test_mask_spans_reports_ner_names(self):
         text = "陳映禾昨天傳了訊息"
         assert any(n == "person_name" for n, _, _ in mask_spans(text))
+
+
+def test_required_ner_fails_closed_when_the_model_is_missing(monkeypatch):
+    from rag_core.core import name_ner
+
+    monkeypatch.setenv("NAME_NER_MODEL_DIR", "/nonexistent")
+    monkeypatch.setenv("NAME_NER_REQUIRED", "1")
+    monkeypatch.setitem(name_ner._state, "loaded", False)
+    monkeypatch.setitem(name_ner._state, "session", None)
+    with pytest.raises(name_ner.NameNerUnavailable):
+        anonymize("我想問一個問題")
+    with pytest.raises(name_ner.NameNerUnavailable):
+        name_ner.check_startup()
+    monkeypatch.setenv("NAME_NER_REQUIRED", "0")
+    assert anonymize("我想問一個問題").anonymized == "我想問一個問題"

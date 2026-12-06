@@ -11,6 +11,7 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from client_app.api.chat import chat_bp
 from client_app.api.evaluation import evaluation_blueprint
 from client_app.api.health import health_bp
+from rag_core.core import name_ner
 from rag_core.core.config import get_settings
 from rag_core.core.logger import setup_logging
 from rag_core.core.request_logging import register_error_response_logging
@@ -29,6 +30,7 @@ setup_logging()
 def create_app() -> Flask:
     """Build the public application without registering administrator routes."""
     initialize_firebase()
+    name_ner.check_startup()
 
     # ── Flask 應用程式 ─────────────────────────────────────────────────────────
     app = Flask(__name__)

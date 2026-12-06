@@ -21,6 +21,7 @@ from rag_core.core.agent_errors import ModelOutputLimitError
 from rag_core.core.config import get_settings
 from rag_core.core.gated_chat import GateUnavailableError
 from rag_core.core.logger import get_logger
+from rag_core.core.name_ner import NameNerUnavailable
 from rag_core.rag.base import RAGUnavailableError
 
 logger = get_logger(__name__)
@@ -181,6 +182,16 @@ def agent_error(runtime_config, exc: Exception):
             exc,
             code="review_unavailable",
             detail="內容審查暫時無法完成，請重試",
+            retryable=True,
+            status_code=503,
+        )
+    if isinstance(exc, NameNerUnavailable):
+        # Fail closed: never send unmasked text to the model when NER is mandatory.
+        return service_error(
+            runtime_config,
+            exc,
+            code="privacy_unavailable",
+            detail="隱私保護元件暫時無法使用，為保護你的資料暫停回覆",
             retryable=True,
             status_code=503,
         )
