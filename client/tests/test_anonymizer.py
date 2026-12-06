@@ -2,6 +2,8 @@
 測試：PII 匿名化模組
 """
 
+import os
+
 import pytest
 
 from rag_core.core.anonymizer import anonymize, mask_spans
@@ -125,10 +127,16 @@ def test_ordinary_words_that_start_with_a_surname_are_not_names(text):
     assert anonymize(text).anonymized == text
 
 
-def _ner_ready():
+def _reset_ner(monkeypatch, **env):
     from rag_core.core import name_ner
 
-    return name_ner.is_available()
+    for key in ("NAME_NER_ENABLED", "NAME_NER_REQUIRED", "NAME_NER_MODEL_DIR"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setitem(name_ner._state, "loaded", False)
+    monkeypatch.setitem(name_ner._state, "model", None)
+    return name_ner
 
 
 def test_english_names_after_context_are_masked():
@@ -136,35 +144,57 @@ def test_english_names_after_context_are_masked():
     assert "David" not in anonymize("我的主管 David 常常摸我").anonymized
 
 
-@pytest.mark.skipif(not _ner_ready(), reason="local NER model not installed")
-class TestLocalNer:
-    def test_masks_names_without_context(self):
-        out = anonymize("沈知夏一直傳訊息給我，我很害怕").anonymized
-        assert "沈知夏" not in out
-
-    def test_repairs_truncated_names_and_remembers_given_name(self):
-        out = anonymize("我是沈知夏。昨天知夏被叫去辦公室，沈知夏很緊張。").anonymized
-        assert "知夏" not in out and "沈" not in out
-
-    def test_common_words_survive(self):
-        text = "他說我很高興，高中生活很愉快，寶貝"
-        assert anonymize(text).anonymized == text
-
-    def test_mask_spans_reports_ner_names(self):
-        text = "陳映禾昨天傳了訊息"
-        assert any(n == "person_name" for n, _, _ in mask_spans(text))
+def test_ner_is_off_unless_enabled(monkeypatch):
+    name_ner = _reset_ner(monkeypatch)
+    assert not name_ner.is_available()
+    assert anonymize("沈知夏一直傳訊息給我").anonymized == "沈知夏一直傳訊息給我"
 
 
 def test_required_ner_fails_closed_when_the_model_is_missing(monkeypatch):
-    from rag_core.core import name_ner
-
-    monkeypatch.setenv("NAME_NER_MODEL_DIR", "/nonexistent")
-    monkeypatch.setenv("NAME_NER_REQUIRED", "1")
-    monkeypatch.setitem(name_ner._state, "loaded", False)
-    monkeypatch.setitem(name_ner._state, "session", None)
+    name_ner = _reset_ner(
+        monkeypatch, NAME_NER_REQUIRED="1", NAME_NER_MODEL_DIR="/nonexistent/name-ner"
+    )
     with pytest.raises(name_ner.NameNerUnavailable):
         anonymize("我想問一個問題")
     with pytest.raises(name_ner.NameNerUnavailable):
         name_ner.check_startup()
     monkeypatch.setenv("NAME_NER_REQUIRED", "0")
+    monkeypatch.setitem(name_ner._state, "loaded", False)
     assert anonymize("我想問一個問題").anonymized == "我想問一個問題"
+
+
+def test_checkpoint_reader_refuses_unexpected_globals():
+    import io
+    import pickle
+
+    from rag_core.core.name_ner import _Weights
+
+    payload = pickle.dumps(__import__("os").getcwd)
+    with pytest.raises(pickle.UnpicklingError):
+        _Weights(io.BytesIO(payload)).load()
+
+
+@pytest.fixture
+def ner_model(monkeypatch):
+    directory = os.environ.get("NAME_NER_TEST_MODEL_DIR")
+    if not directory:
+        pytest.skip("set NAME_NER_TEST_MODEL_DIR to a directory with the CKIP weights")
+    name_ner = _reset_ner(monkeypatch, NAME_NER_ENABLED="1", NAME_NER_MODEL_DIR=directory)
+    assert name_ner.is_available()
+    return name_ner
+
+
+class TestLocalNer:
+    def test_masks_names_without_context(self, ner_model):
+        assert "沈知夏" not in anonymize("沈知夏一直傳訊息給我，我很害怕").anonymized
+
+    def test_repairs_truncated_names_and_remembers_given_name(self, ner_model):
+        out = anonymize("我是沈知夏。昨天知夏被叫去辦公室，沈知夏很緊張。").anonymized
+        assert "知夏" not in out and "沈" not in out
+
+    def test_common_words_survive(self, ner_model):
+        text = "他說我很高興，高中生活很愉快，寶貝"
+        assert anonymize(text).anonymized == text
+
+    def test_mask_spans_reports_ner_names(self, ner_model):
+        assert any(n == "person_name" for n, _, _ in mask_spans("陳映禾昨天傳了訊息"))

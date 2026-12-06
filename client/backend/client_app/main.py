@@ -3,6 +3,7 @@
 """
 
 import logging
+import os
 
 from flask import Flask, jsonify
 from flask_cors import CORS
@@ -30,6 +31,9 @@ setup_logging()
 def create_app() -> Flask:
     """Build the public application without registering administrator routes."""
     initialize_firebase()
+    if os.environ.get("K_SERVICE"):
+        # Deployed runtime: names must be masked by NER too, or the service does not start.
+        os.environ.setdefault("NAME_NER_REQUIRED", "1")
     name_ner.check_startup()
 
     # ── Flask 應用程式 ─────────────────────────────────────────────────────────
