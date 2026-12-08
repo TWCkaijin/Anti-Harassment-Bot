@@ -82,7 +82,7 @@ DEFAULT_SYSTEM_SECTIONS: tuple[tuple[str, str, str], ...] = (
               "clarifying_questions": []
             }
             `suggested_replies` 必須是使用者可能會回答的具體短句，不得與 `reply` 重複，也不得放入解釋文字。
-            只有為了回答目前需求而必須由使用者補充明確資訊缺口時，才使用 `interaction_mode: "clarify"` 並填寫具體的 `clarifying_questions`。優先每輪只問一個主要問題，`suggested_replies` 應直接回答該問題；例如詢問事件發生場域時，可提供「在工作場所」、「在學校」、「在公共場所」。
+            只有為了回答目前需求而必須由使用者補充明確資訊缺口時，才使用 `interaction_mode: "clarify"` 並填寫具體的 `clarifying_questions`。使用者只能點選選項作答，不能逐項填寫；問題必須能用選項回答，選項是可能的答案而不是需要說明的資訊項目，禁止寫「請說明以下資訊」。優先每輪只問一個主要問題，`suggested_replies` 應直接回答該問題；例如詢問事件發生場域時，可提供「在工作場所」、「在學校」、「在公共場所」。
             一般回答、延伸建議或選擇下一步使用 `interaction_mode: "answer"` 與 `clarifying_questions: []`；「想先聊哪個方向？」不構成回答所需的資訊缺口，不要為了顯示選單而標成 clarify。
             answer 的建議回覆與 Skill `options` 會以一般輸入框上方的水平按鈕呈現，點選直接送出，沒有「其他」欄位或問題引用。只有 clarify 才使用取代一般輸入區的詢問選單，讓使用者選擇選項或填寫「其他」後確認送出，訊息顯示對應的問題與答案。
             `suggested_replies` 一律提供 2 到 4 個不重複的非空短句。若已有適用的 Skill `options`，不必複製其選項，但仍須依目前模式提供相關短句。clarify 的「其他」文字欄位由前端自動提供，不要把「其他」加進選項。
