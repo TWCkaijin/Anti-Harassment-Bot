@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConversation } from "./useConversation";
 import { ApiError, checkHealth, sendChat, type ChatResponse } from "../services/api";
-import { reviewedRequestBody } from "@rag/shared/clientPrivacy";
+import { createPrivacyDraft, reviewedRequestBody } from "@rag/shared/clientPrivacy";
 import { emptySummaryContext } from "@rag/shared/caseFacts";
 import { STORAGE_KEY } from "./conversationStorage";
 import { trackAnalytics } from "../services/analytics";
@@ -81,6 +81,23 @@ describe("manual conversation privacy review", () => {
     expect(result.current.messages).toEqual([]);
     expect(localStorage.getItem(STORAGE_KEY)).toBe(stored);
     expect(sendChat).not.toHaveBeenCalled();
+  });
+
+  it("shows the typed text, but the edited text when the user changed it in the review", async () => {
+    const { result } = renderHook(() => useConversation("shown", true));
+    await act(async () => { await Promise.resolve(); });
+    let pending!: ReturnType<typeof result.current.sendMessage>;
+    act(() => { pending = result.current.sendMessage("我的信箱是 a@example.com，發生在週一"); });
+    const draft = result.current.privacyReview!;
+    await act(async () => { result.current.confirmPrivacyReview(draft); await pending; });
+    expect(result.current.messages[0]).toMatchObject({ content: "我的信箱是 [電子郵件]，發生在週一", displayContent: "我的信箱是 a@example.com，發生在週一" });
+
+    act(() => { pending = result.current.sendMessage("我的信箱是 b@example.com，發生在週二"); });
+    const edited = createPrivacyDraft({ ...result.current.privacyReview!.request, message: "發生在週三" });
+    await act(async () => { result.current.confirmPrivacyReview(edited); await pending; });
+    const last = result.current.messages.filter(message => message.role === "user").at(-1)!;
+    expect(last.content).toBe("發生在週三");
+    expect(last.displayContent).toBeUndefined();
   });
 
   it("sends the exact approved full snapshot and persists only approved new content and summary", async () => {

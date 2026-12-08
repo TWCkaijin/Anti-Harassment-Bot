@@ -30,7 +30,7 @@ import {
 import { applySummaryUpdate, emptySummaryContext, hasCaseContext, isCaseContext, normalizeCaseContext, parseFact, toSummaryContext, type ClarificationDraft, type LegacyCaseContext } from "@rag/shared/caseFacts";
 import { appendReasoning } from "@rag/shared/reasoning";
 import { preparePrivateRequest } from "@rag/shared/privateRequest";
-import { findMaskedValues, type PrivacyDraft } from "@rag/shared/clientPrivacy";
+import { approvePrivacyDraft, createPrivacyDraft, findMaskedValues, type PrivacyDraft } from "@rag/shared/clientPrivacy";
 import { loadConversationStorage, recoverConversationMigration, saveConversationStorage, STORAGE_KEY, type StorageIssue } from "./conversationStorage";
 import { appendProcessingStep, type ConversationMessage, type ProcessingPhase, type ReplyContext, type ProcessingTrace } from "@rag/shared/chat-ui";
 import { errorMessage } from "@rag/shared/browser";
@@ -434,7 +434,10 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
       // The browser masks before sending, so the server never sees these values.
       // Keep only what was actually removed from the approved text, on this device.
       const locallyMasked = findMaskedValues(normalizedUserInput).filter(item => !request.message.includes(item.value));
-      const displayText = connectionRef.current.clientSettings?.development_mode !== true && normalizedUserInput !== request.message && !request.image_base64 ? normalizedUserInput : undefined;
+      // Show the typed text only when the sent text is exactly its automatic masking; if the user
+      // edited the message in the privacy review, the bubble must show what was actually sent.
+      const autoMasked = approvePrivacyDraft(createPrivacyDraft(candidate)).message;
+      const displayText = connectionRef.current.clientSettings?.development_mode !== true && normalizedUserInput !== request.message && request.message === autoMasked && !request.image_base64 ? normalizedUserInput : undefined;
       if (locallyMasked.length) userMsg.localMaskedPii = locallyMasked;
       // Outside dev mode the bubble keeps what the user typed; only the masked text is sent and stored.
       if (displayText) userMsg.displayContent = displayText;
