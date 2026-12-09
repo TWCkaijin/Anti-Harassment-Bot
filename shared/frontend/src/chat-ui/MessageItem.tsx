@@ -255,12 +255,12 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
         {!isCancelled && replyAnswers.length > 0 && (
           <div aria-label={t.chatReplyContent} className="space-y-4">
             {replyAnswers.map(({ question, answer }, index) => (
-              <div key={index} className="space-y-2.5">
-                <blockquote aria-label={t.chatRepliedQuestion} className="rounded-r-lg border-l-2 border-on-surface/20 bg-secondary-fixed px-3 py-2 text-xs leading-relaxed text-on-surface/60">
-                  <span className="mb-1 flex items-center gap-1 text-[0.625rem] font-medium text-on-surface/45">
-                    <span aria-hidden="true"><MaterialIcon icon="format_quote" size={14} /></span>{t.chatReplyLabel}
+              <div key={index} className="space-y-2">
+                <blockquote aria-label={t.chatRepliedQuestion} className="rounded-xl border-l-[3px] border-white/60 bg-white/15 py-1.5 pl-3 pr-3 text-[0.8125rem] leading-snug text-white/85">
+                  <span className="mb-0.5 flex items-center gap-1 text-[0.6875rem] font-semibold tracking-wide text-white/70">
+                    <span aria-hidden="true"><MaterialIcon icon="reply" size={14} /></span>{t.chatReplyLabel}
                   </span>
-                  <p className="whitespace-pre-wrap break-words">{question}</p>
+                  <p className="line-clamp-3 whitespace-pre-wrap break-words">{question}</p>
                 </blockquote>
                 <p className="whitespace-pre-wrap break-words font-medium leading-relaxed text-on-primary">{answer}</p>
               </div>
