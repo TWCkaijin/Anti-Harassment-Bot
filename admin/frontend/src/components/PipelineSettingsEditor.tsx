@@ -17,21 +17,25 @@ const switches = [
   ["enable_analysis", "顯示分析摘要", "提供已確認條件、資料來源與回答限制的摘要。"],
 ] as const;
 
-export default function PipelineSettingsEditor({ value, onChange, disabled = false, maskingEnabled = true, children }: { value: PipelineSettings; onChange: (value: PipelineSettings) => void; disabled?: boolean; maskingEnabled?: boolean; children?: ReactNode }) {
+/** Backend mask scope switches; shares the backend PII master toggle. */
+export function MaskScopeFields({ value, onChange, maskingEnabled = true, open = false }: { value: PipelineSettings; onChange: (value: PipelineSettings) => void; maskingEnabled?: boolean; open?: boolean }) {
   const set = (changes: Partial<PipelineSettings>) => onChange({ ...value, ...changes });
-  return <fieldset disabled={disabled} className="space-y-3">
-    <legend className="mb-3 text-sm font-bold">處理流程開關</legend>
-    {children}
-    <details className="rounded-lg border border-outline/15 p-3">
-      <summary className="cursor-pointer text-sm font-medium">進階遮罩範圍（{!maskingEnabled ? "後端遮罩已關閉" : maskSwitches.every(([key]) => value[key]) ? "全部開啟" : "自訂範圍"}）</summary>
-      <p className="my-3 text-xs leading-relaxed text-on-surface/60">各階段共用上方後端 PII 開關；關閉總開關時，保留範圍設定但不執行後端遮罩。</p>
-      <fieldset disabled={!maskingEnabled} className="space-y-3 disabled:opacity-50">
-        {maskSwitches.map(([key, label, description]) => <label key={key} className="flex items-center justify-between gap-4 text-sm">
-          <span>{label}<span className="mt-1 block text-xs text-on-surface/60">{description}</span></span>
-          <input type="checkbox" aria-label={label} checked={value[key]} onChange={event => set({ [key]: event.target.checked })} className="h-5 w-5 shrink-0 accent-primary" />
-        </label>)}
-      </fieldset>
-    </details>
+  return <details open={open} className="rounded-lg border border-outline/15 p-3">
+    <summary className="cursor-pointer text-sm font-medium">進階遮罩範圍（{!maskingEnabled ? "後端遮罩已關閉" : maskSwitches.every(([key]) => value[key]) ? "全部開啟" : "自訂範圍"}）</summary>
+    <p className="my-3 text-xs leading-relaxed text-on-surface/60">各階段共用上方後端 PII 開關；關閉總開關時，保留範圍設定但不執行後端遮罩。</p>
+    <fieldset disabled={!maskingEnabled} className="space-y-3 disabled:opacity-50">
+      {maskSwitches.map(([key, label, description]) => <label key={key} className="flex items-center justify-between gap-4 text-sm">
+        <span>{label}<span className="mt-1 block text-xs text-on-surface/60">{description}</span></span>
+        <input type="checkbox" aria-label={label} checked={value[key]} onChange={event => set({ [key]: event.target.checked })} className="h-5 w-5 shrink-0 accent-primary" />
+      </label>)}
+    </fieldset>
+  </details>;
+}
+
+/** Workflow switches, history budget and content policy. */
+export function PipelineSwitchFields({ value, onChange }: { value: PipelineSettings; onChange: (value: PipelineSettings) => void }) {
+  const set = (changes: Partial<PipelineSettings>) => onChange({ ...value, ...changes });
+  return <>
     {switches.map(([key, label, description]) => <label key={key} className="flex items-center justify-between gap-4 rounded-lg border border-outline/15 px-3 py-3 text-sm">
       <span><span className="font-medium">{label}</span><span className="mt-1 block text-xs leading-relaxed text-on-surface/60">{description}</span></span>
       <input type="checkbox" aria-label={label} checked={value[key]} onChange={event => set({ [key]: event.target.checked })} className="h-5 w-5 shrink-0 accent-primary" />
@@ -40,9 +44,23 @@ export default function PipelineSettingsEditor({ value, onChange, disabled = fal
       <label className="text-sm">歷史訊息上限<input aria-label="歷史訊息上限" type="number" min={0} max={200} value={value.history_max_messages} disabled={!value.trim_history} onChange={event => set({ history_max_messages: Number(event.target.value) })} className="input mt-1" /></label>
       <label className="text-sm">歷史字元上限<input aria-label="歷史字元上限" type="number" min={0} max={120000} value={value.history_max_chars} disabled={!value.trim_history} onChange={event => set({ history_max_chars: Number(event.target.value) })} className="input mt-1" /></label>
     </div>
+    <p className="text-xs leading-relaxed text-on-surface/60">
+      {value.trim_history
+        ? `每輪從最新的對話往回保留完整輪次（使用者訊息與其後的回覆），合計不超過 ${value.history_max_messages} 則、${value.history_max_chars.toLocaleString()} 字；更早的輪次整輪略過，不另做摘要壓縮。案件摘要每輪另外送出，不受此上限影響。`
+        : "已關閉精簡：每輪送出全部歷史，只受請求大小上限（120,000 字）限制。"}
+    </p>
     <label className="block text-sm">內容處理方式<select aria-label="內容處理方式" value={value.content_policy} onChange={event => set({ content_policy: event.target.value as PipelineSettings["content_policy"] })} className="input mt-1">
       <option value="repair">整理不一致的內容</option><option value="annotate">保留有效原文並標示限制</option>
     </select></label>
     <p className="text-xs leading-relaxed text-on-surface/60">回應格式驗證、連結檢查、權限與請求大小上限始終適用。</p>
+  </>;
+}
+
+export default function PipelineSettingsEditor({ value, onChange, disabled = false, maskingEnabled = true, children }: { value: PipelineSettings; onChange: (value: PipelineSettings) => void; disabled?: boolean; maskingEnabled?: boolean; children?: ReactNode }) {
+  return <fieldset disabled={disabled} className="space-y-3">
+    <legend className="mb-3 text-sm font-bold">處理流程開關</legend>
+    {children}
+    <MaskScopeFields value={value} onChange={onChange} maskingEnabled={maskingEnabled} />
+    <PipelineSwitchFields value={value} onChange={onChange} />
   </fieldset>;
 }

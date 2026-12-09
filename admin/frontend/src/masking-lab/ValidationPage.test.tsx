@@ -28,7 +28,7 @@ it('does not call an all-empty model ready and exposes the actual basic-check ou
   expect(await screen.findByRole('alert')).toHaveTextContent('basic_extraction_failed');
   expect(screen.getByRole('button', { name: '執行開發集 80 則' })).toBeDisabled();
   expect(screen.getByLabelText('基本辨識檢查')).toHaveTextContent('命中 0 / 3');
-  expect(window.maskingValidationReport?.basicCheck?.passed).toBe(false);
+  await waitFor(() => expect(window.maskingValidationReport?.basicCheck?.passed).toBe(false));
   expect(window.maskingValidationReport?.scores.all.cases).toBe(0);
 });
 
@@ -109,4 +109,16 @@ it('uses the fixed hybrid model and blocks a run if the model assets are missing
   expect(await screen.findByRole("alert")).toHaveTextContent("此環境尚未準備 Tiny NER 模型檔");
   expect(mock.detect).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "執行開發集 80 則" })).toBeDisabled();
+});
+
+it('detects one typed text after the model is ready', async () => {
+  mock.detect.mockImplementation(async (source: string) => detection(source, source.includes('許映辰') ? [{ text: '許映辰', type: 'person' }] : []));
+  render(<ValidationPage />);
+  const button = screen.getByRole('button', { name: '辨識這段文字' });
+  fireEvent.change(screen.getByLabelText('測試文字'), { target: { value: '我是許映辰' } });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: '載入 Tiny NER' }));
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(await screen.findByText(/辨識結果：許映辰（人物）/)).toBeVisible();
 });

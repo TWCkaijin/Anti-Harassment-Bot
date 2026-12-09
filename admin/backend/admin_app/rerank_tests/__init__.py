@@ -14,6 +14,7 @@ from admin_app.rerank_tests.contracts import (
     CaseInput,
     DatasetInput,
     PrepareInput,
+    PreviewInput,
     RunInput,
 )
 
@@ -135,6 +136,11 @@ def prepare(identifier):
 @rerank_bp.get("/datasets/<identifier>/cases/<case_id>/preparation")
 def preparation(identifier, case_id):
     return respond(service.get_preparation(identifier, case_id))
+
+
+@rerank_bp.post("/preview")
+def preview():
+    return respond(service.preview(body(PreviewInput)))
 
 
 @rerank_bp.get("/runs")

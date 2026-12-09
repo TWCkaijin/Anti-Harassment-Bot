@@ -90,3 +90,12 @@ def test_provider_error_never_logs_or_returns_case_canary(monkeypatch, caplog):
     assert "PRIVATE_CASE_CANARY_8123" not in caplog.text
     assert "PRIVATE_CASE_CANARY_8123" not in response.get_data(as_text=True)
     assert "debug_message" not in response.json
+
+
+def test_response_language_follows_the_interface_and_rejects_others():
+    assert chat_api.ChatRequest(message="hi").response_language == "zh-TW"
+    request = chat_api.ChatRequest(message="想了解程序", response_language="en")
+    kwargs, _ = chat_api.prepare_agent_input(request, fake_runtime_config())
+    assert kwargs["response_language"] == "en"
+    with pytest.raises(ValueError):
+        chat_api.ChatRequest(message="hi", response_language="ja")

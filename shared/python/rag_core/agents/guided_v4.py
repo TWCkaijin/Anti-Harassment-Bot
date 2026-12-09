@@ -51,6 +51,7 @@ from rag_core.agents.v4_contract import (  # noqa: F401  (public API)
     applicable_laws_contract_sha256,
     applicable_laws_scenario_catalog_sha256,
     chat_test_contract_sha256,
+    is_reserved_option,
 )
 from rag_core.core.agent_errors import (
     ApplicableLawsContractMismatchError,
@@ -69,14 +70,18 @@ from rag_core.core.chat_response import (
     ASSISTANT_REPLY_MAX_LENGTH,
     AssistantChatResponse,
 )
+from rag_core.core.chat_response import action_key as _action_key
 from rag_core.core.clarification_tokens import sign_clarification, validate_clarification_answer
 from rag_core.core.official_contacts import contact_catalog, official_contact_reply
 from rag_core.core.runtime_config import get_runtime_config
 from rag_core.core.scenario_scripts import (
+    ScenarioScript,
     available_actions,
     format_scenario_instruction,
+    format_skill_prompt,
     get_matching_scenario_scripts,
     get_scenario_scripts,
+    select_skills_for_prompt,
 )
 from rag_core.core.streaming_reply import MAX_STREAM_RESPONSE_LENGTH, StreamReplyError
 from rag_core.core.streaming_units import AnswerUnitJSONDecoder
@@ -113,6 +118,15 @@ _SAFETY_TEXT = (
 )
 
 
+_SAFETY_TEXT_BY_LANGUAGE = {
+    "zh-TW": _SAFETY_TEXT,
+    "en": (
+        "If you are in immediate danger, move to a safe place and contact someone you trust "
+        "or local emergency services first; do not wait for this reply."
+    ),
+}
+
+
 def _supported_evidence(evidence, texts):
     return [item for item in evidence if item and any(item in text for text in texts)]
 
@@ -138,6 +152,25 @@ def _discard_direct_user_citation(raw, diagnostics=None):
         )
         return {**raw, "source_ids": []}
     return raw
+
+
+def _drop_reserved_options(raw, diagnostics, stage):
+    """Remove model-written "other / not sure" choices the interface already provides.
+
+    They used to fail the whole reply, which the person saw as a server error.
+    """
+    question = raw.get("question") if isinstance(raw, dict) else None
+    options = question.get("options") if isinstance(question, dict) else None
+    if not isinstance(options, list):
+        return
+    kept = [
+        option
+        for option in options
+        if not (isinstance(option, dict) and is_reserved_option(option.get("value")))
+    ]
+    if len(kept) != len(options):
+        question["options"] = kept
+        _metadata_rejection(diagnostics, stage, "question.options", "reserved_option")
 
 
 def _validated_understanding(raw, evidence_texts, diagnostics):
@@ -184,7 +217,7 @@ async def _retrieve_v4(
     if masking_enabled:
         from rag_core.core.anonymizer import anonymize
 
-        masked = anonymize(query)
+        masked = anonymize(query, ner=config.enable_name_ner)
         query, masked_types = masked.anonymized, masked.detected_types
     types = _retrieval_types(retrieval, understanding, require_law=require_law)
     if diagnostics is not None:
@@ -548,6 +581,105 @@ async def _run_applicable_laws_v4(
     return ApplicableLawPredictionResult(prediction=prediction)
 
 
+# The service prompts are written in Traditional Chinese; this only switches the
+# language of what the person reads. Quoted evidence and summary lines must stay
+# verbatim, because the server checks them against the person's own words.
+RESPONSE_LANGUAGE_INSTRUCTIONS = {
+    "zh-TW": "",
+    "en": (
+        "Response language: English. The person is using the English interface. This overrides "
+        "every earlier rule that says to reply, ask follow-up questions or write option labels in "
+        "Traditional Chinese. Write every user-facing field (answer_units, question, reason, "
+        "options label and value, suggested_replies, safety notes) in natural, plain English, "
+        "even though the service instructions above are in Chinese. Keep Taiwanese law and agency names accurate; you may "
+        "add the official Chinese name in parentheses the first time. Do not translate quoted "
+        "material: understanding.evidence and summary_update lines must remain verbatim excerpts "
+        "in the language the person or the existing summary used."
+    ),
+}
+
+# Replies the service sends without asking the model, in the person's interface language.
+FIXED_REPLY_TEXT = {
+    "zh-TW": {
+        "contact_suggestions": ["我想了解申訴管道", "我想先整理情況"],
+        "missing_prior_judgment": (
+            "目前這段對話沒有我先前的法律判斷，也沒有指定要核對的法規或條文，"
+            "因此無法提供其官方法規網址、條文原文或資料日期。"
+            "請貼上要核對的判斷，或提供法規名稱與條號；我才能依可核對的官方來源逐項確認。"
+        ),
+        "missing_prior_suggestions": ["我要貼上先前的判斷", "我要提供法規名稱與條號"],
+    },
+    "en": {
+        "contact_suggestions": [
+            "I want to know how to file a complaint",
+            "I want to sort out what happened first",
+        ],
+        "missing_prior_judgment": (
+            "This conversation has no earlier legal assessment from me, and no law or article was "
+            "named to check, so I can't give an official law link, article text or data date. "
+            "Please paste the assessment you want checked, or give the law's name and article "
+            "number, and I'll confirm each point against official sources."
+        ),
+        "missing_prior_suggestions": [
+            "I'll paste the earlier assessment",
+            "I'll give the law name and article number",
+        ],
+    },
+}
+
+
+def clean_suggested_replies(replies, response_language="zh-TW"):
+    """Keep only things the *user* could say; models sometimes put assistant sentences here."""
+
+    def user_voice(text):
+        if not re.search(r"[\u4e00-\u9fff]", text):
+            return True
+        return not re.search(
+            r"您|請(?:立即|儘速|務必|先|勿|不要|提供|說明|撥打|聯絡)|協助您|為您", text
+        )
+
+    kept = []
+    for reply in replies:
+        text = reply.strip().rstrip("。.")
+        if text and user_voice(text):
+            kept.append(text)
+    if len(kept) < 2:
+        fallback = FIXED_REPLY_TEXT[response_language]["contact_suggestions"]
+        kept += [item for item in fallback if item not in kept]
+    return kept[:4]
+
+
+def _skills_used(scripts, action_buttons, chosen_ids=()) -> list[dict[str, str]]:
+    """Skills the model said it followed, plus the owner of each offered button.
+
+    Several skills can share one button (e.g. 113). It is credited to a chosen
+    skill that has it, otherwise only to the first (highest-priority) owner.
+    """
+    chosen = set(chosen_ids)
+    owned = {
+        script.script_id: {_action_key(action.public_dict()) for action in script.actions}
+        for script in scripts
+    }
+    credited = {script.script_id for script in scripts if script.script_id in chosen}
+    for key in {_action_key(button) for button in action_buttons}:
+        if not any(key in owned[script_id] for script_id in credited):
+            owner = next((s.script_id for s in scripts if key in owned[s.script_id]), None)
+            if owner:
+                credited.add(owner)
+    return [
+        {"id": script.script_id, "name": script.name}
+        for script in scripts
+        if script.script_id in credited
+    ]
+
+
+def _skill_named(script_id: str) -> list[dict[str, str]]:
+    script: ScenarioScript | None = next(
+        (item for item in get_scenario_scripts() if item.script_id == script_id), None
+    )
+    return [{"id": script.script_id, "name": script.name}] if script else []
+
+
 async def run_guided_v4(
     rag,
     client,
@@ -568,12 +700,17 @@ async def run_guided_v4(
     runtime_config=None,
     diagnostics=None,
     regenerate_from_summary=False,
+    response_language="zh-TW",
     output_contract="chat",
     expected_applicable_laws_contract_sha256=None,
     expected_chat_test_contract_sha256=None,
 ):
     from rag_core.agents.openrouter_agent import AgentContractError, AgentResult
 
+    if response_language not in RESPONSE_LANGUAGE_INSTRUCTIONS:
+        raise AgentContractError("Unsupported response language")
+    validation_context = {"response_language": response_language}
+    safety_text = _SAFETY_TEXT_BY_LANGUAGE[response_language]
     context = CaseContext.model_validate(case_context or {"schema_version": 3})
     if context.schema_version != 3 or contract_version != 4:
         raise AgentContractError("v4 requires conversation summary schema 3")
@@ -744,7 +881,7 @@ async def run_guided_v4(
         )
         if understanding.immediate_safety and not safety_sent:
             safety_sent = True
-            await publish_unit({"text": _SAFETY_TEXT, "source_ids": []})
+            await publish_unit({"text": safety_text, "source_ids": []})
         return understanding
 
     async def complete(messages, *, first):
@@ -885,6 +1022,7 @@ async def run_guided_v4(
                 ]
             if first and understood is not None:
                 raw["understanding"] = understood.model_dump()
+            _drop_reserved_options(raw, diagnostics, stage)
             if raw.get("summary_update") is not None:
                 try:
                     SummaryProposal.model_validate(raw["summary_update"], strict=True)
@@ -893,9 +1031,11 @@ async def run_guided_v4(
                     raw["summary_update"] = None
                     _metadata_rejection(diagnostics, stage, "summary_update", "invalid_shape")
             answer = (
-                ProviderPlanEnvelope.model_validate({"plan": raw}, strict=True).plan
+                ProviderPlanEnvelope.model_validate(
+                    {"plan": raw}, strict=True, context=validation_context
+                ).plan
                 if first
-                else FinalEnvelope.model_validate(raw, strict=True)
+                else FinalEnvelope.model_validate(raw, strict=True, context=validation_context)
             )
             if first and isinstance(answer, ClarificationPlan):
                 if not pipeline.get("auto_clarify", True):
@@ -935,7 +1075,7 @@ async def run_guided_v4(
             metrics["model_ms"] += (monotonic() - started) * 1000
 
     async def direct_answer(
-        reply, route, analysis_summary, *, suggestions, actions=(), limitations=()
+        reply, route, analysis_summary, *, suggestions, actions=(), limitations=(), skills=()
     ):
         metrics["route"] = route
         await progress("validating")
@@ -985,6 +1125,7 @@ async def run_guided_v4(
                 "analysis": analyses,
                 "execution": metrics,
                 "retrieval": {"status": "not_requested", "data_types": [], "sources": []},
+                "skills": list(skills),
             },
         )
 
@@ -995,15 +1136,16 @@ async def run_guided_v4(
         and not image_base64
         and not clarification_answer
         and not is_urgent(user_message)
-        and (contact := official_contact_reply(user_message, history))
+        and (contact := official_contact_reply(user_message, history, response_language))
     ):
         reply, actions = contact
         return await direct_answer(
             reply,
             "official_contact",
             "本輪聯絡電話採用已核對的官方資料。",
-            suggestions=["我想了解申訴管道", "我想先整理情況"],
+            suggestions=FIXED_REPLY_TEXT[response_language]["contact_suggestions"],
             actions=actions,
+            skills=_skill_named("call_support"),
         )
     if (
         not history
@@ -1014,22 +1156,22 @@ async def run_guided_v4(
         and contextless_prior_legal_source_request(user_message)
     ):
         return await direct_answer(
-            "目前這段對話沒有我先前的法律判斷，也沒有指定要核對的法規或條文，"
-            "因此無法提供其官方法規網址、條文原文或資料日期。"
-            "請貼上要核對的判斷，或提供法規名稱與條號；我才能依可核對的官方來源逐項確認。",
+            FIXED_REPLY_TEXT[response_language]["missing_prior_judgment"],
             "clarify_missing_prior_judgment",
             "本輪沒有先前法律判斷或指定條文可供核對，已請使用者提供目標。",
-            suggestions=["我要貼上先前的判斷", "我要提供法規名稱與條號"],
+            suggestions=FIXED_REPLY_TEXT[response_language]["missing_prior_suggestions"],
             limitations=["未取得可核對的目標或官方法源。"],
         )
-    scripts = (
-        get_matching_scenario_scripts(
+    # Every enabled skill is offered to the model, which picks by meaning and
+    # reports its choice in plan.skill_ids (see select_skills_for_prompt).
+    scripts, listed_scripts = (
+        select_skills_for_prompt(
+            test_catalog if test_catalog is not None else get_scenario_scripts(),
             context.summary if regenerate_from_summary else user_message,
-            history=None if regenerate_from_summary else history,
-            **({"catalog": test_catalog} if test_catalog is not None else {}),
+            None if regenerate_from_summary else history,
         )
         if pipeline.get("enable_skills", True)
-        else []
+        else ((), ())
     )
     approved_phones = frozenset(
         re.sub(r"\D", "", contact.phone) for contact in contact_catalog()[1]
@@ -1052,8 +1194,8 @@ async def run_guided_v4(
             + datetime.now(ZoneInfo("Asia/Taipei")).date().isoformat(),
         },
     ]
-    if scripts:
-        messages.append({"role": "system", "content": format_scenario_instruction(scripts)})
+    if scripts or listed_scripts:
+        messages.append({"role": "system", "content": format_skill_prompt(scripts, listed_scripts)})
     messages.append(
         {
             "role": "system",
@@ -1070,6 +1212,9 @@ async def run_guided_v4(
             ),
         }
     )
+    language_instruction = RESPONSE_LANGUAGE_INSTRUCTIONS[response_language]
+    if language_instruction:
+        messages.append({"role": "system", "content": language_instruction})
     if not regenerate_from_summary:
         messages.extend(history or [])
     request_data = {
@@ -1103,6 +1248,19 @@ async def run_guided_v4(
         }
     )
     plan = await complete(messages, first=True)
+    if rag_enabled and plan.requires_synthesis and plan.retrieval is None:
+        # The contract asks for a query on every legal synthesis, but the model
+        # sometimes omits it; answering without sources would drop citations.
+        plan = plan.model_copy(
+            update={
+                "retrieval": RetrievalRequest(
+                    query=(context.summary if regenerate_from_summary else user_message)[:2000]
+                    or "性騷擾防治",
+                    data_types=["law", "remedy"],
+                )
+            }
+        )
+        metrics["retrieval_query_fallback"] = True
     if understood is None:
         await publish_understanding(plan.understanding.model_dump())
     retrieval_status = "disabled" if not rag_enabled else "not_requested"
@@ -1139,7 +1297,7 @@ async def run_guided_v4(
                         "retrieval_status": retrieval_status,
                         "untrusted_retrieved_documents": documents,
                         "handoff_note": "理解摘要不是法源；依據實際條文生成自然最終回答。保留使用者編輯摘要的優先性。",
-                        "safety_preface_already_shown": _SAFETY_TEXT if safety_sent else None,
+                        "safety_preface_already_shown": safety_text if safety_sent else None,
                     },
                     ensure_ascii=False,
                 ),
@@ -1185,7 +1343,7 @@ async def run_guided_v4(
         "reply": "\n\n".join(item["text"] for item in checked_units),
         "emotion": answer.emotion,
         "emotion_color": answer.emotion_color,
-        "suggested_replies": answer.suggested_replies,
+        "suggested_replies": clean_suggested_replies(answer.suggested_replies, response_language),
         "action_buttons": [action.model_dump() for action in answer.action_buttons],
         "interaction_mode": "clarify" if question else "answer",
         "clarifying_questions": [question["question"]] if question else [],
@@ -1240,6 +1398,9 @@ async def run_guided_v4(
                 "data_types": searched_types,
                 "sources": sources,
             },
+            "skills": _skills_used(
+                (*scripts, *listed_scripts), payload["action_buttons"], plan.skill_ids
+            ),
             **({"reasoning": reasoning} if reasoning else {}),
         },
     )

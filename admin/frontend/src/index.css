@@ -1,3 +1,32 @@
 @import "tailwindcss";
 @import "../../../shared/frontend/src/chat-ui/theme.css";
 @source "../../../shared/frontend/src/chat-ui";
+
+/* Make native file pickers read as buttons (admin only). */
+input[type="file"] {
+  font-size: 0.8125rem;
+  color: color-mix(in srgb, var(--color-on-surface) 70%, transparent);
+}
+input[type="file"]::file-selector-button {
+  min-height: 2.75rem;
+  margin-right: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 45%, transparent);
+  border-radius: 9999px;
+  background: var(--color-surface);
+  padding: 0 1rem;
+  color: var(--color-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+input[type="file"]:hover:not(:disabled)::file-selector-button {
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface));
+}
+input[type="file"]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: 9999px;
+}
+input[type="file"]:disabled::file-selector-button {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

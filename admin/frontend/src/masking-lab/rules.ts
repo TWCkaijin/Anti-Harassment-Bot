@@ -14,7 +14,7 @@ const patterns: { type: EntityType; regex: RegExp; group: 0 | 1 }[] = [
   { type: "contact", regex: /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![A-Z0-9-])/gid, group: 0 },
   { type: "contact", regex: /https?:\/\/[A-Z0-9][\x21-\x7e]*/gid, group: 0 },
   { type: "contact", regex: /(?<![A-Z0-9])(?:09\d{2}|\+886[- ]?9\d{2})[- .]?\d{3}[- .]?\d{3}(?![A-Z0-9])/gid, group: 0 },
-  { type: "contact", regex: /(?<![A-Z0-9])(?:\(0[2-8]\d?\)[ \t]*|0[2-8]\d?[- ])\d{3,4}[- ]?\d{4}(?![A-Z0-9])/gid, group: 0 },
+  { type: "contact", regex: /(?<![A-Z0-9])(?:\(0[2-8]\d?\)[ \t]*|0[2-8]\d?[- ]?)\d{3,4}[- ]?\d{4}(?![A-Z0-9])/gid, group: 0 },
   { type: "contact", regex: /(?:(?:LINE|IG|Instagram|Telegram)(?:\s*(?:ID|帳號))?|聯絡帳號)\s*(?:為|是|[:：=])?\s*(@[A-Z0-9_][A-Z0-9_.-]{2,30})/gid, group: 1 },
   { type: "identifier", regex: /(?<![A-Z0-9])(?:[A-Z][1289][ -]?\d{4}[ -]?\d{4}|[A-Z][A-D][ -]?\d{8})(?![A-Z0-9])/gid, group: 0 },
   { type: "identifier", regex: /(?:學號|工號|員工編號|身分證(?:字號)?|證號|帳號|案號|(?:會員|病歷|客戶|識別)?編號|代碼|登入名稱|Employee\s+ID)\s*(?:為|是|[:：=])?\s*([A-Za-z0-9][A-Za-z0-9_-]{2,39})(?![A-Za-z0-9_-])/gid, group: 1 },

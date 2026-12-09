@@ -102,6 +102,20 @@ def get_refusal_agent() -> RefusalAgent:
     return _refusal_instance
 
 
+_GATE_TRACE_FIELDS = (
+    "stage",
+    "decision",
+    "reason_code",
+    "leaning",
+    "probability",
+    "threshold",
+    "failure_type",
+    "model",
+    "duration_ms",
+    "local_replacement_reason",
+)
+
+
 async def run_chat_turn(
     req_obj: ChatRequest,
     runtime_config,
@@ -124,9 +138,16 @@ async def run_chat_turn(
     )
     options.setdefault(
         "build_refusal_payload",
-        lambda reply: gate_refusal_payload(reply, session_id, was_anonymized, req_obj),
+        lambda reply: gate_refusal_payload(
+            reply, session_id, was_anonymized, req_obj, ner=runtime_config.enable_name_ner
+        ),
     )
-    return await run_gated_chat(
+    # Developer mode shows each Gate review (stage, decision, confidence, threshold).
+    # Entries hold categories and numbers only, never request or reply text.
+    trace = options.get("review_trace")
+    if trace is None and getattr(runtime_config, "development_mode", False):
+        trace = options["review_trace"] = []
+    payload = await run_gated_chat(
         get_agent(),
         get_gate(),
         get_refusal_agent(),
@@ -134,6 +155,11 @@ async def run_chat_turn(
         runtime_config=runtime_config,
         **options,
     )
+    if trace and getattr(runtime_config, "development_mode", False):
+        payload["debug_gate_reviews"] = [
+            {key: item[key] for key in _GATE_TRACE_FIELDS if key in item} for item in trace
+        ]
+    return payload
 
 
 def _sse_event(event: str, payload: dict) -> str:
@@ -389,7 +415,12 @@ def chat():
 
     runtime_config = resolve_runtime_config(get_runtime_config())
     if runtime_config.source in UNAVAILABLE_CONFIG_SOURCES:
-        return agent_error(runtime_config, GateUnavailableError("Runtime config unavailable"))
+        return agent_error(
+            runtime_config,
+            GateUnavailableError(
+                "Runtime config unavailable", review={"failure_type": "runtime_config_unavailable"}
+            ),
+        )
     if runtime_config.maintenance_message:
         return (
             jsonify(

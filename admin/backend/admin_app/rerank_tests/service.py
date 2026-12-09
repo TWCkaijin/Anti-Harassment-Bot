@@ -143,6 +143,32 @@ def collections_config():
     return dict(get_runtime_config().rag_collections)
 
 
+LEGACY_SOURCES = "corpus_sources"
+
+
+def legacy_source_id(kind, source_file):
+    """Return the one active reviewed legacy source that catalogs this file, if any.
+
+    The legacy catalog links chunks by their recorded ``metadata.source_file`` and
+    never writes ``source_id`` back onto them, so evaluation resolves it here.
+    """
+    if not isinstance(source_file, str) or not source_file:
+        return None
+    query = (
+        get_business_db()
+        .collection(LEGACY_SOURCES)
+        .where(filter=FieldFilter("legacy_source_file", "==", source_file))
+    )
+    matches = [
+        snapshot.id
+        for snapshot in query.stream()
+        if (data := snapshot.to_dict() or {}).get("kind") == kind
+        and data.get("status") == "active"
+        and data.get("legacy") is True
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
 def document(kind, doc_id, collections=None, manual_unit_id=None):
     collections = collections or collections_config()
     if kind not in {"law", "judgment", "remedy"} or not re.fullmatch(r"[^/]{1,160}", doc_id):
@@ -167,6 +193,11 @@ def document(kind, doc_id, collections=None, manual_unit_id=None):
             unit_id = f"law:{name}:{article_number(str(metadata['article_number']))}"
     elif kind != "law" and source_id:
         unit_id = f"{kind}:{source_id}"
+    if unit_id is None and not source_id and not manual_unit_id:
+        # Older chunks belong to a reviewed legacy source without carrying its id.
+        catalog_id = legacy_source_id(kind, metadata.get("source_file"))
+        if catalog_id:
+            unit_id = f"{kind}:{catalog_id}"
     if manual_unit_id and unit_id is not None:
         fail("mapping_not_needed", "已有明確來源識別，不能覆寫人工對應。")
     if manual_unit_id:
@@ -483,6 +514,50 @@ async def retrieve(case, settings, config):
         "timings": timings,
         "diagnostics": diagnostics,
         "observed_at": timestamp(),
+    }
+
+
+def preview(value):
+    """Retrieve and rerank one query now, without datasets, jobs or stored results."""
+    settings = value.settings
+    validate_scope(settings, [{"data_types": value.data_types}])
+    config = run_config(settings)
+    case = {"query": value.query, "data_types": value.data_types}
+    started = monotonic()
+    pool = asyncio.run(retrieve(case, settings, config))
+    docs = [
+        RAGDocument(
+            content=d["content"],
+            metadata={**d["metadata"], "collection": d["collection"]},
+            doc_id=d["doc_id"],
+        )
+        for d in pool["documents"]
+    ]
+    ranking = asyncio.run(
+        rerank_candidates(
+            value.query,
+            docs,
+            config,
+            top_k=settings.top_k,
+            preserve_data_types=settings.preserve_data_types,
+        )
+    )
+
+    def key(d):
+        return f"{d.metadata['collection']}/{d.doc_id}"
+
+    model_order = None if ranking.ranked is None else [key(d) for d in ranking.ranked]
+    return {
+        "candidates": pool["documents"],
+        "model_order": model_order,
+        "final_order": [key(d) for d in ranking.selected],
+        "scores": {f"{a}/{b}": score for (a, b), score in ranking.scores.items()},
+        "selection_reasons": {
+            f"{a}/{b}": reasons for (a, b), reasons in ranking.selection_reasons.items()
+        },
+        "rerank": ranking.info,
+        "retrieval_ms": pool["retrieval_ms"],
+        "elapsed_ms": (monotonic() - started) * 1000,
     }
 
 

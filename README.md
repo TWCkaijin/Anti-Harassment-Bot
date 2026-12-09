@@ -13,6 +13,8 @@ Client 聊天請求先在瀏覽器依規則遮罩再送出；可在聊天設定�
 | [架構說明](docs/MIGRATION_REPORT.md) | Client／Admin 拆分、資料與權限邊界、工作佇列設計 |
 | [main 的 Hosting 預覽](docs/MAIN_PREVIEW.md) | `main-preview` channel 的部署與限制 |
 | [聊天契約](docs/technical-report/CHAT_CONTRACT.md)、[API 參考](docs/technical-report/API_REFERENCE.md) | v4 請求／回應與 HTTP 端點 |
+| [2026-11-30 驗收紀錄](docs/ACCEPTANCE-2026-11-30.md) | 實測結果、已確認問題、適用環境與複驗方式 |
+| [線上評測 API](docs/EVALUATION_API.md) | AIEC 線上送測、評測金鑰、v4 呼叫範例與錯誤處理 |
 | [資料工具](admin/backend/admin_app/scripts/README.md) | 舊資料移轉、來源 manifest 與匯入 CLI |
 | [CI 權限審查](infrastructure/iam/CI_DEPLOYMENT_REVIEW.md) | WIF 信任條件及各項部署權限 |
 | [技術文件與閱讀版手冊](docs/technical-report/README.md) | 技術報告與手冊原稿；HTML／PDF 由 GitHub Release 提供 |

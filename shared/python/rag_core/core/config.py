@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     # ── Flask API ────────────────────────────────────────────────────────
     api_title: str = "性騷擾防治智能 AI API"
     api_version: str = "0.1.0"
+    evaluation_api_key_sha256: str = ""
     environment: Literal["development", "test", "ci", "preview", "production"] = Field(
         default="development",
         description="執行環境；只有 production 應觸發生產環境強制條件",

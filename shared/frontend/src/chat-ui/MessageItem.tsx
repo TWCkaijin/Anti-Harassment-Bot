@@ -1,6 +1,6 @@
 /**
  * MessageItem — 訊息氣泡元件（Stitch 新版對話內頁 v0.1）
- * AI 訊息使用白底、帶框線卡片 (`bg-white border p-8 rounded-3xl`)。
+ * AI 訊息使用白底、帶框線卡片 (`bg-surface border p-8 rounded-3xl`)。
  * 使用者訊息使用 primary 配色，特殊圓角 (`rounded-[2rem] rounded-tr-none`)。
  * 支援 RAG 來源標示（hover 展開條文）、匿名化通知、錯誤狀態、Markdown 渲染。
  */
@@ -101,11 +101,17 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
   const reasoning = showReasoning ? message.reasoning : undefined;
   const sourceLabel = (message.contractVersion ?? 1) >= 3 ? t.citedSources : t.ragLabel;
   const isCompleteAssistant = !isUser && !isError && !isCancelled && !message.isStreaming;
+  const skillsUsed = message.skillsUsed ?? [];
   const resourceActions = isCompleteAssistant ? getSafeResourceActions(message.actionButtons) : [];
   // Older saved conversations have no reply metadata and keep their plain bubble.
   const replyAnswers = isUser && Array.isArray(message.replyContext?.answers)
     ? message.replyContext.answers.filter((item) => item && typeof item.question === "string"
       && item.question.trim() && typeof item.answer === "string" && item.answer.trim())
+      .map((item) => {
+        // The unmasked answer lives only in memory (displayContent); the stored one is masked.
+        const typed = message.displayContent?.startsWith(`${item.question}\n`) ? message.displayContent.slice(item.question.length + 1).trim() : "";
+        return typed ? { ...item, answer: typed } : item;
+      })
     : [];
   const hasRetrieval = Boolean(
     message.ragUsed?.retrieval &&
@@ -175,7 +181,8 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
   const activeSourceGroup = sourceGroups.find(({ type }) => type === activeSourceType);
   // Reply text is authoritative across contract versions. Historical section
   // metadata is only a fallback for an otherwise empty completed response.
-  const content = message.content.trim() || !isCompleteAssistant ? message.content
+  const shownText = isUser && message.displayContent ? message.displayContent : message.content;
+  const content = shownText.trim() || !isCompleteAssistant ? shownText
     : message.answerSections?.map(section => section.text.trim()).filter(Boolean).join("\n\n") ?? "";
 
   return (
@@ -191,10 +198,10 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
             w-8 h-8 rounded-full flex items-center justify-center shadow-sm
             ${
               isUser
-                ? "bg-secondary text-white"
+                ? "bg-secondary text-on-secondary"
                 : isError
                   ? "bg-error-container text-error"
-                  : "bg-primary text-white"
+                  : "bg-primary text-on-primary"
             }
           `}
         >
@@ -225,10 +232,13 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
         className={`min-w-0 text-sm flex flex-col gap-2
           ${
               isUser
-                ? "bg-primary text-white py-3 px-5 lg:px-6 rounded-[2rem] rounded-tr-none shadow-md"
+                ? "bg-primary text-on-primary py-3 px-5 lg:px-6 rounded-[2rem] rounded-tr-none shadow-md"
                 : isError
                   ? "bg-error-container/30 text-error border border-error/15 p-5 lg:p-6 rounded-3xl shadow-sm"
-                  : "space-y-2 bg-white p-5 lg:p-6 rounded-3xl border border-outline/10 shadow-sm leading-relaxed text-on-surface"
+                  : message.isStreaming && !message.content
+                    // Only the processing line is visible yet: keep the bubble slim.
+                    ? "self-start bg-surface px-4 py-1.5 rounded-2xl border border-outline/10 shadow-sm text-on-surface"
+                    : "space-y-2 bg-surface p-5 lg:p-6 rounded-3xl border border-outline/10 shadow-sm leading-relaxed text-on-surface"
           }
         `}
       >
@@ -246,18 +256,18 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
           <div aria-label={t.chatReplyContent} className="space-y-4">
             {replyAnswers.map(({ question, answer }, index) => (
               <div key={index} className="space-y-2.5">
-                <blockquote aria-label={t.chatRepliedQuestion} className="border-l-2 border-white/30 pl-3 text-xs leading-relaxed text-white/65">
-                  <span className="mb-1 flex items-center gap-1 text-[0.625rem] font-medium">
-                    <span aria-hidden="true"><MaterialIcon icon="reply" size={14} /></span>{t.chatReplyLabel}
+                <blockquote aria-label={t.chatRepliedQuestion} className="rounded-r-lg border-l-2 border-on-surface/20 bg-secondary-fixed px-3 py-2 text-xs leading-relaxed text-on-surface/60">
+                  <span className="mb-1 flex items-center gap-1 text-[0.625rem] font-medium text-on-surface/45">
+                    <span aria-hidden="true"><MaterialIcon icon="format_quote" size={14} /></span>{t.chatReplyLabel}
                   </span>
                   <p className="whitespace-pre-wrap break-words">{question}</p>
                 </blockquote>
-                <p className="whitespace-pre-wrap break-words font-medium leading-relaxed text-white">{answer}</p>
+                <p className="whitespace-pre-wrap break-words font-medium leading-relaxed text-on-primary">{answer}</p>
               </div>
             ))}
           </div>
         )}
-        {replyAnswers.length === 0 && content && <div className={`${isUser ? "font-medium whitespace-pre-wrap" : "markdown-message"} break-words`}>
+        {replyAnswers.length === 0 && content && <div className={`${isUser ? "font-medium whitespace-pre-wrap" : isError ? "markdown-message whitespace-pre-line" : "markdown-message"} break-words`}>
           {isUser || isError ? (
             content
           ) : (
@@ -310,8 +320,36 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
             )}
           </details>
         )}
+        {!isUser && !isCancelled && message.debugGateReviews !== undefined && message.debugGateReviews.length > 0 && (
+          <details className="mt-3 rounded-lg border border-amber-300/60 bg-amber-50/70 px-3 py-2 text-xs text-amber-950" open>
+            <summary className="flex cursor-pointer items-center gap-1.5 font-semibold">
+              <MaterialIcon icon="verified_user" size={15} />
+              {t.debugGateTitle(message.debugGateReviews.length)}
+            </summary>
+            <ul className="mt-2 space-y-1 border-t border-amber-300/50 pt-2 font-mono text-[0.6875rem] leading-5">
+              {message.debugGateReviews.map((review, index) => {
+                const reasons = t.debugGateReasons as Record<string, string>;
+                const decisions = t.debugGateDecision as Record<string, string>;
+                const reason = reasons[review.reason_code ?? review.leaning ?? ""];
+                const pct = (value?: number) => typeof value === "number" ? `${Math.round(value * 100)}%` : "–";
+                const outcome = review.decision
+                  ? `${decisions[review.decision] ?? review.decision}${reason ? `（${reason}）` : ""}`
+                  : review.failure_type === "GateBelowThreshold"
+                    ? `${t.debugGateUnsure}${reason ? `（${reason}）` : ""}`
+                    : `${t.debugGateFailed}${review.failure_type ? `（${review.failure_type}）` : ""}`;
+                return (
+                  <li key={`${review.stage}-${index}`} className="break-words">
+                    {t.debugGateStage[review.stage] ?? review.stage} · {outcome}
+                    {typeof review.probability === "number" && ` · ${t.debugGateLine(pct(review.probability), pct(review.threshold))}`}
+                    {typeof review.duration_ms === "number" && ` · ${Math.round(review.duration_ms)} ms`}
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )}
         {/* 底部標示列 */}
-        {isCompleteAssistant && (hasRetrieval || (message.ragUsed?.status && sourceGroups.length > 0) || message.anonymized || resourceActions.length > 0) && (
+        {isCompleteAssistant && (hasRetrieval || (message.ragUsed?.status && sourceGroups.length > 0) || message.anonymized || resourceActions.length > 0 || skillsUsed.length > 0) && (
           <div className="mt-4 space-y-3 border-t border-outline/10 pt-4">
             {hasRetrieval && citedSources.length > 0 && (
               <section aria-label={t.citedSources} className="min-w-0 space-y-1.5 text-xs">
@@ -354,6 +392,24 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
                 </div>
               )
             )}
+            {skillsUsed.length > 0 && (
+              <section aria-label={t.skillsUsedTitle} className="min-w-0">
+                <details className="group inline-block max-w-full overflow-hidden rounded-full border border-primary/20 open:rounded-lg bg-primary/5 text-xs text-primary open:block">
+                  <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 px-3 py-1.5 font-semibold hover:brightness-95 focus-visible:outline-2 focus-visible:-outline-offset-2 [&::-webkit-details-marker]:hidden">
+                    <MaterialIcon icon="auto_awesome" size={14} />
+                    <span>{t.skillsUsedTitle}</span>
+                    <span className="rounded-full bg-surface/70 px-1.5 tabular-nums">{skillsUsed.length}</span>
+                    <span className="ml-auto transition-transform duration-200 group-open:rotate-180"><MaterialIcon icon="expand_more" size={14} /></span>
+                  </summary>
+                  <div className="border-t border-primary/15 bg-surface/60 p-3 font-normal text-on-surface">
+                    <ul className="flex flex-wrap gap-1.5">
+                      {skillsUsed.map(skill => <li key={skill.id} className="rounded-md border border-outline/15 bg-surface px-2.5 py-1">{skill.name}</li>)}
+                    </ul>
+                    <p className="mt-2 text-[0.6875rem] text-on-surface/55">{t.skillsUsedCaption}</p>
+                  </div>
+                </details>
+              </section>
+            )}
             {resourceActions.length > 0 && <ActionButtons actions={resourceActions} />}
             {!hasRetrieval && message.ragUsed?.status && activeSourceGroup && (
               <div className="min-w-0 overflow-hidden rounded-lg border border-outline/15 bg-surface-container-low text-xs text-on-surface">
@@ -365,7 +421,7 @@ export default function MessageItem({ message, streamingStatus, showEmotions = f
                   {activeSourceGroup.sources.map((src, i) => (
                     <li
                       key={`${src.label}-${i}`}
-                      className="min-w-0 break-words rounded-md bg-white px-3 py-2 leading-relaxed shadow-sm"
+                      className="min-w-0 break-words rounded-md bg-surface px-3 py-2 leading-relaxed shadow-sm"
                     >
                       <span>{src.label}</span>
                       {src.article && <span className="ml-2">{src.article}</span>}

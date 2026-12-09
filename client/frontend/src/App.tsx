@@ -13,11 +13,12 @@ import SettingsPanel from "./components/SettingsPanel";
 import PrivacyReviewDialog from "./components/PrivacyReviewDialog";
 import { useEmotionPreference } from "./hooks/useEmotionPreference";
 import { useTextSizePreference } from "./hooks/useTextSizePreference";
+import { useThemePreference } from "./hooks/useThemePreference";
 import { usePrivacyReviewPreference } from "./hooks/usePrivacyReviewPreference";
 
 export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [sidebarPinned, setSidebarPinned] = useState(false);
   const [sidebarPeek, setSidebarPeek] = useState(false);
   const desktopTriggerRef = useRef<HTMLButtonElement>(null);
@@ -41,6 +42,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { showEmotions, updateShowEmotions, preferenceSaveFailed } = useEmotionPreference();
   const { textSize, updateTextSize, textSizeSaveFailed } = useTextSizePreference();
+  const { theme, updateTheme, themeSaveFailed } = useThemePreference();
   const { confirmPrivacyBeforeSending, updateConfirmPrivacy, privacyReviewSaveFailed } = usePrivacyReviewPreference();
 
   const {
@@ -57,7 +59,7 @@ export default function App() {
     renameSession,
     clearAllSessions,
     caseFacts, pendingFacts, saveCaseFacts, clientSettings, saveClarificationDraft, isBackendConnected, reconnectBackend, storageIssue, summaryRequiresConnection, canRegenerate, privacyReview, confirmPrivacyReview, cancelPrivacyReview,
-  } = useConversation(undefined, confirmPrivacyBeforeSending);
+  } = useConversation(undefined, confirmPrivacyBeforeSending, locale);
 
   const closeSidebar = useCallback(() => {
     window.clearTimeout(peekTimer.current);
@@ -180,6 +182,9 @@ export default function App() {
         textSize={textSize}
         onTextSizeChange={updateTextSize}
         textSizeSaveFailed={textSizeSaveFailed}
+        theme={theme}
+        onThemeChange={updateTheme}
+        themeSaveFailed={themeSaveFailed}
         showEmotions={showEmotions}
         onShowEmotionsChange={updateShowEmotions}
         preferenceSaveFailed={preferenceSaveFailed}

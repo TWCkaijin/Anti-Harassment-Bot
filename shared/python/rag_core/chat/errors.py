@@ -18,8 +18,10 @@ from pydantic import ValidationError
 
 from rag_core.agents.openrouter_agent import AgentContractError
 from rag_core.core.agent_errors import ModelOutputLimitError
+from rag_core.core.config import get_settings
 from rag_core.core.gated_chat import GateUnavailableError
 from rag_core.core.logger import get_logger
+from rag_core.core.name_ner import NameNerUnavailable
 from rag_core.rag.base import RAGUnavailableError
 
 logger = get_logger(__name__)
@@ -72,11 +74,14 @@ def service_error(
 ):
     """Log a category only: chat requests carry private case text, even in development."""
     error_message = type(exc).__name__
+    safe = exc.safe_diagnostics if isinstance(exc, AgentContractError) else {}
     logger.error(
-        "Chat request failed [%s]: %s: %s",
+        "Chat request failed [%s]: %s: %s%s",
         code,
         type(exc).__name__,
         error_message,
+        # Only the allow-listed stage/reason codes, never exception or model text.
+        f" ({', '.join(f'{key}={value}' for key, value in safe.items())})" if safe else "",
         extra={
             "event": "chat_request_failed",
             "error_code": code,
@@ -84,14 +89,54 @@ def service_error(
             "error_message": error_message,
             "http_status": status_code,
             "retryable": retryable,
-            **(exc.safe_diagnostics if isinstance(exc, AgentContractError) else {}),
+            **safe,
             **({"error_id": error_id} if error_id else {}),
         },
     )
     payload = {"code": code, "detail": detail, "retryable": retryable}
+    if isinstance(exc, GateUnavailableError) and (
+        getattr(runtime_config, "development_mode", False)
+        # The safe fallback forces developer mode off, so explain it in local development.
+        or (
+            (exc.review or {}).get("failure_type") == "runtime_config_unavailable"
+            and get_settings().environment == "development"
+        )
+    ):
+        payload["debug_message"] = gate_review_message(exc)
     if error_id:
         payload["error_id"] = error_id
     return jsonify(payload), status_code
+
+
+_GATE_STAGES = {"pre": "事前審查（使用者輸入）", "post": "事後審查（候選回覆）"}
+_GATE_LEANINGS = {
+    "allowed": "允許",
+    "technical_implementation": "技術實作",
+    "legal_evasion": "規避法律",
+    "out_of_scope": "超出服務範圍",
+}
+
+
+def gate_review_message(exc: GateUnavailableError) -> str:
+    """Development-only explanation built from category fields, never request text."""
+    review = exc.review or {}
+    failure = review.get("failure_type")
+    if failure == "runtime_config_unavailable":
+        return "讀不到執行設定（Firestore 逾時或無法連線），為安全起見暫停回覆。"
+    if not review.get("stage"):
+        return f"審查流程中止：{exc}"
+    stage = _GATE_STAGES.get(review["stage"], review["stage"])
+    model = review.get("model", "")
+    probability = review.get("probability")
+    if failure == "GateBelowThreshold" and isinstance(probability, int | float):
+        leaning = _GATE_LEANINGS.get(review.get("leaning"), review.get("leaning") or "未知")
+        return (
+            f"{stage}：{model} 判斷信心 {probability:.0%}，低於門檻 "
+            f"{review.get('threshold', 0):.0%}（傾向：{leaning}）。"
+        )
+    if failure == "TimeoutError":
+        return f"{stage}：{model} 未在 {review.get('timeout_seconds', '?')} 秒內回應。"
+    return f"{stage}：{model} 呼叫失敗（{failure or '未知錯誤'}）。"
 
 
 def retryable_error(runtime_config, exc: Exception):
@@ -137,6 +182,16 @@ def agent_error(runtime_config, exc: Exception):
             exc,
             code="review_unavailable",
             detail="內容審查暫時無法完成，請重試",
+            retryable=True,
+            status_code=503,
+        )
+    if isinstance(exc, NameNerUnavailable):
+        # Fail closed: never send unmasked text to the model when NER is mandatory.
+        return service_error(
+            runtime_config,
+            exc,
+            code="privacy_unavailable",
+            detail="隱私保護元件暫時無法使用，為保護您的資料暫停回覆",
             retryable=True,
             status_code=503,
         )

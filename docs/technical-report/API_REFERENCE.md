@@ -2,6 +2,8 @@
 
 版本日期：2026-10-10。Client 與 Admin 為不同網站及 API，操作可能呼叫模型或改動 Firestore。完整登入、背景工作與部署方式見 [操作手冊](../OPERATIONS.md)，實際雲端狀態見 [遷移報告](../MIGRATION_REPORT.md)。
 
+外部評測使用 Client 的 `POST /api/v1/eval/chat`，驗證、啟用及範例見[線上評測 API 串接說明](../EVALUATION_API.md)。
+
 ### Firebase Analytics：回覆時間與功能使用
 
 前端已整合 Firebase Web SDK，採 lazy import，不阻擋聊天或等待 SDK 完成。必須設定下列公開 Web app 環境變數、`VITE_ANALYTICS_ENABLED=true`，並由使用者在「設定 → 分享使用統計（選用）」主動開啟，才會初始化及傳送事件。預設關閉；未同意的事件不排隊補送，SDK 載入失敗不影響聊天。這是選擇加入的樣本，不能當成全體使用者流量或全站錯誤率。
@@ -51,7 +53,7 @@ curl --no-buffer http://127.0.0.1:5000/v1/chat/ \
 | `reasoning` | v4 供應商標記為公開摘要的內容；原始推理文字不發布 | 與已驗證答案區分，僅頁面暫存，不儲存或匯出 |
 | `delta` | `{"text":"新增的回覆文字"}` | 將文字附加到同一則 AI 訊息 |
 | `guidance` | 累積快照，可含 `interaction_mode`、`clarifying_questions`、`suggested_replies`；陣列最後一項可能尚未生成完畢 | 以整份快照更新問題與選項預覽，不附加重複文字；等 `done` 後才可點選 |
-| `done` | 完整聊天回覆：`reply`、`session_id`、`anonymized`、`rag_used`、`emotion`、`emotion_color`、`suggested_replies`、`action_buttons`、`interaction_mode`、`clarifying_questions`；開發模式可另含 `debug_tool_calls` | 以驗證後的 `reply` 定稿，套用 metadata，結束串流 |
+| `done` | 完整聊天回覆：`reply`、`session_id`、`anonymized`、`masked_pii_types`（本輪被遮罩的識別資訊類型）、`masked_pii`（`[{type, start, end}]`，本輪訊息中被遮罩內容的位置，以 Unicode 字元計；不含原值，前端自行從本機訊息擷取）、`rag_used`、`emotion`、`emotion_color`、`suggested_replies`、`action_buttons`、`interaction_mode`、`clarifying_questions`；開發模式可另含 `debug_tool_calls` | 以驗證後的 `reply` 定稿，套用 metadata，結束串流 |
 | `error` | `code`、`detail`、`retryable`、`status`；依錯誤可另含 `error_id`，非 production 的開發模式可另含 `debug_message` | 顯示錯誤並結束串流，不顯示未完成的選單 |
 
 `progress.phase` 包含 `anonymizing`（啟用對應文字遮罩階段時）、`preparing`（準備請求與必要事實）、`waiting_model`（送出模型請求）、`retrieving`（實際呼叫資料檢索）、`generating`（已收到回覆文字）、`guidance`（已收到引導資料）、`validating`（檢查回覆結構與可用的引用欄位）。只有實際執行的階段才會出現；沒有檢索就不顯示檢索提示，未收到新事件就維持目前狀態。首段回覆或引導內容優先送出，接著才補上對應狀態，不為進度提示延遲首字。`elapsed_ms` 是階段發生時間，並非完成比例或剩餘時間；不包含瀏覽器到伺服器的網路時間。

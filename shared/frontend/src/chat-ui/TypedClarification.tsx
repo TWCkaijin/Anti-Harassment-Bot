@@ -57,8 +57,8 @@ export default function TypedClarification({ clarification, revision, isLoading,
       submit();
     }
   };
-  return <section className="my-3 overflow-hidden rounded-2xl border border-primary/20 bg-white shadow-sm" aria-label={t.clarificationTitle}>
-    <div className="flex items-center justify-between gap-3 border-b border-primary/10 px-4 py-2">
+  return <section className="my-3 overflow-hidden rounded-2xl border border-primary/20 bg-surface shadow-sm" aria-label={t.clarificationTitle}>
+    <div className="flex min-h-11 items-center justify-between gap-3 border-b border-primary/10 px-4 py-1">
       <p className="min-w-0 text-xs leading-relaxed text-on-surface/65">{t.clarificationTitle}</p>
       <HideOptionsButton onHide={onHide} label={t.clarificationHide} />
     </div>
@@ -87,7 +87,7 @@ export default function TypedClarification({ clarification, revision, isLoading,
     </fieldset>
     </div>
     <div className="flex justify-end border-t border-primary/10 px-4 py-2">
-      <button type="button" onClick={submit} disabled={!valid || isLoading || sent} className="min-h-11 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-white disabled:opacity-40">{t.clarificationSubmit}</button>
+      <button type="button" onClick={submit} disabled={!valid || isLoading || sent} className="min-h-11 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-on-primary disabled:opacity-40">{t.clarificationSubmit}</button>
     </div>
   </section>;
 }

@@ -425,7 +425,7 @@ async def test_prediction_shares_query_masking_and_legal_retrieval_types(monkeyp
     monkeypatch.setattr(
         anonymizer,
         "anonymize",
-        lambda value: SimpleNamespace(
+        lambda value, **_: SimpleNamespace(
             anonymized=value.replace("fixture@example.com", "[EMAIL]"), detected_types=["email"]
         ),
     )

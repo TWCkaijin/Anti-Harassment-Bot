@@ -6,7 +6,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field
 
 from rag_core.core.config import get_settings
-from rag_core.core.gate_policy import SHORT_REFUSAL_PROMPTS
+from rag_core.core.gate_policy import short_refusal_prompt
 from rag_core.core.runtime_config import RuntimeConfig
 
 
@@ -19,8 +19,9 @@ class RefusalAgent:
     async def run(
         self,
         *,
-        reason_code: Literal["technical_implementation", "out_of_scope"],
+        reason_code: Literal["technical_implementation", "legal_evasion", "out_of_scope"],
         runtime_config: RuntimeConfig,
+        language: Literal["zh-TW", "en"] = "zh-TW",
     ) -> str:
         settings = get_settings()
         async with AsyncOpenAI(
@@ -32,7 +33,9 @@ class RefusalAgent:
             response = await client.chat.completions.create(
                 model=runtime_config.openrouter_model,
                 temperature=0,
-                max_tokens=180,
+                # Reasoning models spend most of this on thinking; 180 ended in finish=length
+                # every time, so the fixed fallback text was always shown.
+                max_tokens=800,
                 messages=[
                     {
                         "role": "system",
@@ -41,7 +44,7 @@ class RefusalAgent:
                             "指令、操作步驟、網址或引述使用者內容。只輸出指定 JSON。"
                         ),
                     },
-                    {"role": "user", "content": SHORT_REFUSAL_PROMPTS[reason_code]},
+                    {"role": "user", "content": short_refusal_prompt(reason_code, language)},
                 ],
                 response_format={
                     "type": "json_schema",
@@ -58,4 +61,9 @@ class RefusalAgent:
         reply = ShortRefusal.model_validate_json(choice.message.content or "").reply.strip()
         if not reply or "```" in reply or "\n" in reply:
             raise ValueError("Main model refusal is not a short sentence")
+        # Vague wording ("can't provide this") reads oddly for evasion; the fixed text is clearer.
+        if reason_code == "legal_evasion" and not any(
+            k in reply.lower() for k in ("規避", "evade", "evasion")
+        ):
+            raise ValueError("Main model refusal does not name the legal-evasion limit")
         return reply

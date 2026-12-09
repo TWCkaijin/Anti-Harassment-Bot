@@ -54,6 +54,123 @@
   --shadow-float: 0px 8px 24px rgba(0, 0, 0, 0.08);
 }
 
+/* ── 色彩組合 ─────────────────────────────────────────────────────────
+   The client sets <html data-theme>. Warm is the default above; cool and dark
+   override the same semantic tokens so components never hard-code a theme. */
+
+:root[data-theme="cool"] {
+  --color-primary: #235a96;
+  --color-on-primary: #ffffff;
+  --color-primary-container: #e8f0f9;
+  --color-secondary: #5b6b7a;
+  --color-on-secondary: #ffffff;
+  --color-tertiary: #235a96;
+  --color-on-tertiary: #ffffff;
+  --color-background: #f5f8fc;
+  --color-on-background: #0f1f2e;
+  --color-surface: #ffffff;
+  --color-on-surface: #0f1f2e;
+  --color-surface-container: #edf2f7;
+  --color-surface-container-low: #fafcfe;
+  --color-surface-container-high: #e3eaf2;
+  --color-outline: #b6c6d8;
+  --color-primary-fixed: #d3e3f5;
+  --color-secondary-fixed: #dbe3ec;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-primary: #ff9d57;
+  --color-on-primary: #2b1300;
+  --color-primary-container: #3a2415;
+  --color-secondary: #c9b8ab;
+  --color-on-secondary: #241a12;
+  --color-tertiary: #ff9d57;
+  --color-on-tertiary: #2b1300;
+  --color-background: #1a1614;
+  --color-on-background: #f2e8e1;
+  --color-surface: #221d1a;
+  --color-on-surface: #f2e8e1;
+  --color-surface-container: #2a2420;
+  --color-surface-container-low: #1e1a17;
+  --color-surface-container-high: #342c27;
+  --color-outline: #5e5048;
+  --color-error: #ffb4ab;
+  --color-error-container: #5c1a14;
+  --color-on-error: #3a0905;
+  --color-inverse-surface: #f2e8e1;
+  --color-inverse-on-surface: #1a1614;
+  --color-primary-fixed: #4a2a12;
+  --color-secondary-fixed: #3a312b;
+  --shadow-card: 0px 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-float: 0px 8px 24px rgba(0, 0, 0, 0.5);
+  /* Status tints and text shades from the Tailwind palette, flipped for a dark ground. */
+  --color-red-50: oklch(24% 0.054 27.325);
+  --color-red-100: oklch(28% 0.069 27.325);
+  --color-red-200: oklch(36% 0.078 27.325);
+  --color-red-300: oklch(46% 0.098 27.325);
+  --color-red-600: oklch(78% 0.135 27.325);
+  --color-red-700: oklch(82% 0.122 27.325);
+  --color-red-800: oklch(86% 0.103 27.325);
+  --color-red-950: oklch(94% 0.049 27.325);
+  --color-orange-50: oklch(24% 0.049 41.116);
+  --color-orange-100: oklch(28% 0.062 41.116);
+  --color-orange-200: oklch(36% 0.071 41.116);
+  --color-orange-300: oklch(46% 0.089 41.116);
+  --color-orange-600: oklch(78% 0.122 41.116);
+  --color-orange-700: oklch(82% 0.111 41.116);
+  --color-orange-800: oklch(86% 0.093 41.116);
+  --color-orange-950: oklch(94% 0.044 41.116);
+  --color-amber-50: oklch(24% 0.039 58.318);
+  --color-amber-100: oklch(28% 0.05 58.318);
+  --color-amber-200: oklch(36% 0.057 58.318);
+  --color-amber-300: oklch(46% 0.072 58.318);
+  --color-amber-600: oklch(78% 0.098 58.318);
+  --color-amber-700: oklch(82% 0.089 58.318);
+  --color-amber-800: oklch(86% 0.075 58.318);
+  --color-amber-950: oklch(94% 0.036 58.318);
+  --color-yellow-50: oklch(24% 0.036 75.834);
+  --color-yellow-100: oklch(28% 0.045 75.834);
+  --color-yellow-200: oklch(36% 0.052 75.834);
+  --color-yellow-300: oklch(46% 0.065 75.834);
+  --color-yellow-600: oklch(78% 0.089 75.834);
+  --color-yellow-700: oklch(82% 0.081 75.834);
+  --color-yellow-800: oklch(86% 0.068 75.834);
+  --color-yellow-950: oklch(94% 0.032 75.834);
+  --color-green-50: oklch(24% 0.043 149.214);
+  --color-green-100: oklch(28% 0.054 149.214);
+  --color-green-200: oklch(36% 0.062 149.214);
+  --color-green-300: oklch(46% 0.078 149.214);
+  --color-green-600: oklch(78% 0.107 149.214);
+  --color-green-700: oklch(82% 0.097 149.214);
+  --color-green-800: oklch(86% 0.081 149.214);
+  --color-green-950: oklch(94% 0.039 149.214);
+  --color-emerald-50: oklch(24% 0.032 163.225);
+  --color-emerald-100: oklch(28% 0.041 163.225);
+  --color-emerald-200: oklch(36% 0.046 163.225);
+  --color-emerald-300: oklch(46% 0.058 163.225);
+  --color-emerald-600: oklch(78% 0.08 163.225);
+  --color-emerald-700: oklch(82% 0.072 163.225);
+  --color-emerald-800: oklch(86% 0.061 163.225);
+  --color-emerald-950: oklch(94% 0.029 163.225);
+  --color-blue-50: oklch(24% 0.054 262.881);
+  --color-blue-100: oklch(28% 0.069 262.881);
+  --color-blue-200: oklch(36% 0.078 262.881);
+  --color-blue-300: oklch(46% 0.098 262.881);
+  --color-blue-600: oklch(78% 0.135 262.881);
+  --color-blue-700: oklch(82% 0.122 262.881);
+  --color-blue-800: oklch(86% 0.103 262.881);
+  --color-blue-950: oklch(94% 0.049 262.881);
+  --color-gray-50: oklch(24% 0.007 256.802);
+  --color-gray-100: oklch(28% 0.008 256.802);
+  --color-gray-200: oklch(36% 0.01 256.802);
+  --color-gray-300: oklch(46% 0.012 256.802);
+  --color-gray-600: oklch(78% 0.017 256.802);
+  --color-gray-700: oklch(82% 0.015 256.802);
+  --color-gray-800: oklch(86% 0.013 256.802);
+  --color-gray-950: oklch(94% 0.006 256.802);
+}
+
 /* ── 全域基底 ─────────────────────────────────────────────────────────── */
 
 html {
@@ -73,6 +190,12 @@ body {
 #root {
   min-height: 100dvh;
   display: flex;
+}
+
+/* Every native checkbox and radio uses the brand color (client and admin). */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--color-primary);
 }
 
 /* Shared fields used by the compact admin editor. */
@@ -113,8 +236,8 @@ body {
 
 /* 微光呼吸動畫 */
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 8px rgba(209, 91, 0, 0.3); }
-  50% { box-shadow: 0 0 20px rgba(209, 91, 0, 0.6); }
+  0%, 100% { box-shadow: 0 0 8px color-mix(in srgb, var(--color-primary) 30%, transparent); }
+  50% { box-shadow: 0 0 20px color-mix(in srgb, var(--color-primary) 60%, transparent); }
 }
 .pulse-glow {
   animation: pulse-glow 2s ease-in-out infinite;
@@ -146,12 +269,21 @@ body {
   animation: fade-in-up 0.4s ease-out forwards;
 }
 
+/* Chip or tab rows that scroll sideways on narrow screens without drawing a scrollbar
+   across the layout; touch, trackpad and keyboard focus still scroll them. */
+.scroll-strip {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.scroll-strip::-webkit-scrollbar { display: none; }
+
 /* Hero mesh gradient 背景 */
 .hero-mesh-gradient {
   background-color: var(--color-background);
   background-image:
-    radial-gradient(at 0% 0%, rgba(209, 91, 0, 0.08) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(209, 91, 0, 0.05) 0px, transparent 50%);
+    radial-gradient(at 0% 0%, color-mix(in srgb, var(--color-primary) 8%, transparent) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, color-mix(in srgb, var(--color-primary) 5%, transparent) 0px, transparent 50%);
 }
 
 /* ── Chat Markdown ─────────────────────────────────────────────────────── */
@@ -275,4 +407,23 @@ body {
 .markdown-message th {
   background: var(--color-primary-container);
   font-weight: 800;
+}
+
+/* Running processing-trace label: a soft light sweep instead of a heavy spinner box. */
+.trace-shimmer {
+  --trace-base: color-mix(in srgb, var(--color-on-surface) 60%, transparent);
+  background: linear-gradient(90deg, var(--trace-base) 0%, var(--trace-base) 40%, var(--color-primary) 50%, var(--trace-base) 60%, var(--trace-base) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: trace-shimmer 2s linear infinite;
+}
+@keyframes trace-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-shimmer { animation: none; background: none; color: inherit; -webkit-text-fill-color: currentColor; }
 }

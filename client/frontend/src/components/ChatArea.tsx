@@ -41,6 +41,27 @@ interface ChatAreaProps {
   onClarificationDraftChange?: (messageId: string, draft: ClarificationDraft) => void;
 }
 
+/** Read masked text back out of the locally stored user message; the server sends positions only. */
+function maskedValues(messages: ConversationMessage[]) {
+  const found = new Map<string, { type: string; value: string }>();
+  messages.forEach((message, index) => {
+    if (message.role === "user" && !message.superseded) {
+      message.localMaskedPii?.forEach(item => found.set(`${item.type}\u0000${item.value}`, item));
+      return;
+    }
+    if (!message.anonymized || message.superseded || !message.maskedPii?.length) return;
+    const sent = messages.slice(0, index).reverse().find(item => item.role === "user");
+    if (!sent) return;
+    const chars = Array.from(sent.content);
+    for (const { type, start, end } of message.maskedPii) {
+      if (end > chars.length) continue;
+      const value = chars.slice(start, end).join("");
+      if (value) found.set(`${type}\u0000${value}`, { type, value });
+    }
+  });
+  return [...found.values()];
+}
+
 export default function ChatArea({
   messages,
   isLoading,
@@ -56,6 +77,9 @@ export default function ChatArea({
 }: ChatAreaProps) {
   const { t } = useI18n();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const [composerHeight, setComposerHeight] = useState(0);
 
   const [isBackendConnected, setIsBackendConnected] = useState<boolean | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -64,6 +88,25 @@ export default function ChatArea({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isLoading]);
+
+  // The composer floats over the list; reserve its height so the last message stays clear,
+  // and keep the view pinned to the bottom when the composer grows (follow-up panel, typing).
+  const hasMessages = messages.length > 0;
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer || typeof ResizeObserver === "undefined") return;
+    let measured = false;
+    const observer = new ResizeObserver(([entry]) => {
+      const list = scrollRef.current;
+      // The first measurement lands after the opening scroll, so it always re-pins.
+      const atBottom = !measured || !list || list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+      measured = true;
+      setComposerHeight(Math.ceil(entry.borderBoxSize?.[0]?.blockSize ?? entry.target.getBoundingClientRect().height));
+      if (atBottom) requestAnimationFrame(() => list?.scrollTo({ top: list.scrollHeight }));
+    });
+    observer.observe(composer);
+    return () => observer.disconnect();
+  }, [hasMessages]);
 
   // 測試後端連線
   useEffect(() => {
@@ -83,7 +126,11 @@ export default function ChatArea({
   const connected = backendConnected === undefined ? isBackendConnected : backendConnected;
   const sendingDisabled = connected !== true || summaryRequiresConnection || storageIssue === "changed";
 
-  const hasMessages = messages.length > 0;
+  const maskedItems = maskedValues(messages);
+  const maskedCount = messages.filter(message => !message.superseded && ((message.role === "user" && message.localMaskedPii?.length) || (message.role === "assistant" && message.anonymized))).length;
+  const maskedPii = maskedCount > 0
+    ? { count: maskedCount, kinds: [...new Set(maskedItems.map(item => item.type))], items: maskedItems }
+    : undefined;
   const summaryMessageId = [...messages].reverse().find(message => message.role === "assistant" && !message.superseded && !message.isError && !message.isCancelled)?.id;
   const latestMessage = messages.at(-1);
   const replyPrompt =
@@ -92,9 +139,9 @@ export default function ChatArea({
       : undefined;
 
   return (
-    <main inert={sidebarModalOpen} className="flex-1 flex flex-col h-full min-h-0 relative bg-white lg:bg-transparent min-w-0">
+    <main inert={sidebarModalOpen} className="flex-1 flex flex-col h-full min-h-0 relative bg-surface lg:bg-transparent min-w-0">
       {/* 頂部導航列 */}
-      <header className="flex min-h-16 shrink-0 items-center justify-between gap-2 border-b border-outline/10 bg-white px-3 sm:px-6">
+      <header className="flex min-h-16 shrink-0 items-center justify-between gap-2 border-b border-outline/10 bg-surface px-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {desktopSidebarTrigger ?? <button
             data-sidebar-trigger
@@ -161,26 +208,32 @@ export default function ChatArea({
       <div className="conversation-workspace flex min-h-0 flex-1 flex-col">
         {storageIssue && <p role="alert" className="border-b border-error/20 bg-error-container/20 px-6 py-3 text-xs text-error">{storageIssue === "migration" ? t.storageMigration : storageIssue === "future" ? t.storageFuture : storageIssue === "invalid" ? t.storageInvalid : storageIssue === "changed" ? t.storageChanged : t.storageUnavailable}</p>}
         {summaryRequiresConnection && <p role="status" className="border-b border-outline/20 bg-surface-container-low px-6 py-3 text-xs">{connected === null ? t.summaryCheckingConnection : t.summaryConnectionFailed}</p>}
-        {summaryOpen && caseFacts && onSaveCaseFacts && <CaseSummary context={caseFacts} onSave={onSaveCaseFacts} onStartEdit={onStop} onClose={() => setSummaryOpen(false)} canRegenerate={canRegenerate} />}
+        {summaryOpen && caseFacts && onSaveCaseFacts && <CaseSummary context={caseFacts} maskedPii={maskedPii} onSave={onSaveCaseFacts} onStartEdit={onStop} onClose={() => setSummaryOpen(false)} canRegenerate={canRegenerate} />}
 
+        <div className="relative flex min-h-0 flex-1 flex-col">
         {/* 訊息區域 */}
-        <section className="min-h-0 flex-1 overflow-y-auto chat-scrollbar hero-mesh-gradient flex flex-col">
+        <section ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto chat-scrollbar hero-mesh-gradient flex flex-col">
           {hasMessages ? (
-            <div className="chat-column py-6 space-y-6">
+            <div className="chat-column pt-6 space-y-6" style={{ paddingBottom: composerHeight + 8 }}>
               {messages.map((msg) => (
                 <MessageItem key={msg.id} message={msg} showEmotions={showEmotions} showReasoning={showReasoning} streamingStatus={msg.isStreaming ? retryStatus : undefined} onOpenSummary={caseFacts && onSaveCaseFacts && msg.id === summaryMessageId ? () => setSummaryOpen(true) : undefined} />
               ))}
               {isLoading && !latestMessage?.isStreaming && <TypingIndicator message={retryStatus} />}
               <div ref={messagesEndRef} className="h-4" />
+              <p className="text-center text-[0.625rem] leading-4 text-on-surface/40">
+                {t.aiDisclaimer} <span className="font-bold text-primary">{t.hotline113}</span>
+              </p>
             </div>
           ) : (
             <WelcomeHero onSuggest={onSend} disabled={sendingDisabled} allowImageUpload={allowImageUpload} />
           )}
         </section>
 
-        {/* 底部輸入框（僅在有訊息時顯示，WelcomeHero 有自己的輸入框） */}
+        {/* 懸浮輸入框（僅在有訊息時顯示，WelcomeHero 有自己的輸入框） */}
         {hasMessages && (
+          <div ref={composerRef} className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
           <ChatInput
+            floating
             onSend={onSend}
             isLoading={isLoading}
             replyPrompt={replyPrompt}
@@ -193,7 +246,9 @@ export default function ChatArea({
             allowImageUpload={allowImageUpload}
             onClarificationDraftChange={onClarificationDraftChange}
           />
+          </div>
         )}
+        </div>
       </div>
     </main>
   );

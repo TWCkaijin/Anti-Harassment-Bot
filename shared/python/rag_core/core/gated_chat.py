@@ -9,7 +9,7 @@ from typing import Any
 
 from rag_core.agents.gate_agent import GateBelowThreshold, JevGateDecision
 from rag_core.core.anonymizer import anonymize
-from rag_core.core.gate_policy import FIXED_SHORT_REFUSALS
+from rag_core.core.gate_policy import fixed_short_refusal
 from rag_core.core.logger import get_logger
 from rag_core.core.privacy_claims import (
     asks_for_third_party_identifiers,
@@ -48,6 +48,22 @@ _PRIVATE_METADATA_KEYS = {
 
 class GateUnavailableError(RuntimeError):
     """A review or refusal could not finish; the candidate must not be committed."""
+
+    def __init__(self, message: str = "", *, review: dict | None = None):
+        super().__init__(message)
+        # Category-only review summary (stage, model, failure, probability), never text.
+        self.review = review
+
+
+class GateLowConfidenceError(GateUnavailableError):
+    """The Gate answered, but below the configured confidence; handled as a refusal."""
+
+    @property
+    def refusal_reason(self) -> str:
+        leaning = (self.review or {}).get("leaning")
+        return (
+            leaning if leaning in {"technical_implementation", "legal_evasion"} else "out_of_scope"
+        )
 
 
 def _redacted_gate_value(value: Any) -> Any:
@@ -155,6 +171,8 @@ async def run_gated_chat(
         failure = None
         reason_code = None
         probability = None
+        gate_error = None
+        leaning = None
         try:
             async with asyncio.timeout(runtime_config.gate_timeout_seconds):
                 decision = await gate.run(stage=stage, **gate_input, candidate=candidate)
@@ -168,7 +186,13 @@ async def run_gated_chat(
             failure = type(exc).__name__
             if isinstance(exc, GateBelowThreshold):
                 probability = exc.probability
-            raise GateUnavailableError(f"{stage} review unavailable") from None
+                leaning = exc.choice
+            gate_error = (
+                GateLowConfidenceError(f"{stage} review below confidence")
+                if isinstance(exc, GateBelowThreshold)
+                else GateUnavailableError(f"{stage} review unavailable")
+            )
+            raise gate_error from None
         finally:
             summary = {
                 "stage": stage,
@@ -184,6 +208,13 @@ async def run_gated_chat(
             if probability is not None:
                 summary["probability"] = probability
                 summary["threshold"] = runtime_config.gate_jev_threshold
+            if leaning is not None:
+                summary["leaning"] = leaning
+            if gate_error is not None:
+                gate_error.review = {
+                    **summary,
+                    "timeout_seconds": runtime_config.gate_timeout_seconds,
+                }
             if local_replacement_reason is not None:
                 summary["local_replacement_reason"] = local_replacement_reason
             if review_trace is not None:
@@ -212,12 +243,18 @@ async def run_gated_chat(
             retracted = True
             await on_retract(code)
 
+    language = run_kwargs.get("response_language", "zh-TW")
+
     async def make_refusal(reason_code: str) -> dict:
         try:
             # Bound the main-model retry and its review together. A generated
             # refusal is still model output, so publish it only after Gate allows it.
             async with asyncio.timeout(runtime_config.gate_timeout_seconds):
-                reply = await refusal.run(reason_code=reason_code, runtime_config=runtime_config)
+                reply = await refusal.run(
+                    reason_code=reason_code,
+                    runtime_config=runtime_config,
+                    language=language,
+                )
                 if (
                     not isinstance(reply, str)
                     or not reply.strip()
@@ -251,7 +288,7 @@ async def run_gated_chat(
                     "failure_type": type(exc).__name__,
                 },
             )
-            reply = FIXED_SHORT_REFUSALS[reason_code]
+            reply = fixed_short_refusal(reason_code, language)
         payload = build_refusal_payload(reply)
         if callbacks.get("on_reply_delta") is not None:
             await callbacks["on_reply_delta"](reply)
@@ -260,7 +297,14 @@ async def run_gated_chat(
     business = asyncio.create_task(produce(), name="chat-business")
     pre = asyncio.create_task(judge("pre"), name="chat-gate-pre")
     try:
-        decision = await pre
+        try:
+            decision = await pre
+        except GateLowConfidenceError as exc:
+            # An unsure Gate must not let the turn through, but retrying rarely helps:
+            # answer with the short refusal instead of a review error.
+            business.cancel()
+            await asyncio.gather(business, return_exceptions=True)
+            return await make_refusal(exc.refusal_reason)
         if decision.decision == "deny":
             business.cancel()
             await asyncio.gather(business, return_exceptions=True)
@@ -318,7 +362,11 @@ async def run_gated_chat(
         }
         if len(json.dumps(candidate, ensure_ascii=False, default=str)) > MAX_POST_REVIEW_CHARACTERS:
             raise GateUnavailableError("Candidate response exceeds review limit")
-        post_decision = await judge("post", candidate)
+        try:
+            post_decision = await judge("post", candidate)
+        except GateLowConfidenceError as exc:
+            await retract("gate_denied")
+            return await make_refusal(exc.refusal_reason)
         if post_decision.decision == "deny":
             await retract("gate_denied")
             return await make_refusal(post_decision.reason_code)

@@ -38,7 +38,7 @@ def prepare_agent_input(
     def clean_text(value, stage, case_limit=300):
         nonlocal was_anonymized
         if isinstance(value, str) and pii[stage]["enabled"]:
-            result = anonymize(value)
+            result = anonymize(value, ner=runtime_config.enable_name_ner)
             was_anonymized = was_anonymized or result.was_modified
             pii[stage]["kinds"].update(result.detected_types)
             pii[stage]["changed_values"] += int(result.was_modified)
@@ -96,6 +96,7 @@ def prepare_agent_input(
         if req_obj.clarification_answer
         else None,
         regenerate_from_summary=req_obj.regenerate_from_summary,
+        response_language=req_obj.response_language,
     )
     if req_obj.clarification_answer:
         issued = validate_clarification_answer(

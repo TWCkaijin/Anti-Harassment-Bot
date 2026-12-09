@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConversation } from "./useConversation";
 import { ApiError, checkHealth, sendChat, type ChatResponse } from "../services/api";
-import { reviewedRequestBody } from "@rag/shared/clientPrivacy";
+import { createPrivacyDraft, reviewedRequestBody } from "@rag/shared/clientPrivacy";
 import { emptySummaryContext } from "@rag/shared/caseFacts";
 import { STORAGE_KEY } from "./conversationStorage";
 import { trackAnalytics } from "../services/analytics";
@@ -31,6 +31,9 @@ describe("manual conversation privacy review", () => {
     expect(second.message).toBe("[電子郵件]");
     expect(second.history[0].content).toBe("[電子郵件]");
     expect(localStorage.getItem(STORAGE_KEY)).not.toMatch(/first@|second@/);
+    // The page can still show what was masked, from memory only.
+    expect(result.current.messages.filter(message => message.role === "user").map(message => message.localMaskedPii))
+      .toEqual([[{ type: "電子郵件", value: "first@example.test" }], [{ type: "電子郵件", value: "second@example.test" }]]);
   });
 
   it("uses the current opt-in for future sends and waits for confirmation when enabled", async () => {
@@ -78,6 +81,23 @@ describe("manual conversation privacy review", () => {
     expect(result.current.messages).toEqual([]);
     expect(localStorage.getItem(STORAGE_KEY)).toBe(stored);
     expect(sendChat).not.toHaveBeenCalled();
+  });
+
+  it("shows the typed text, but the edited text when the user changed it in the review", async () => {
+    const { result } = renderHook(() => useConversation("shown", true));
+    await act(async () => { await Promise.resolve(); });
+    let pending!: ReturnType<typeof result.current.sendMessage>;
+    act(() => { pending = result.current.sendMessage("我的信箱是 a@example.com，發生在週一"); });
+    const draft = result.current.privacyReview!;
+    await act(async () => { result.current.confirmPrivacyReview(draft); await pending; });
+    expect(result.current.messages[0]).toMatchObject({ content: "我的信箱是 [電子郵件]，發生在週一", displayContent: "我的信箱是 a@example.com，發生在週一" });
+
+    act(() => { pending = result.current.sendMessage("我的信箱是 b@example.com，發生在週二"); });
+    const edited = createPrivacyDraft({ ...result.current.privacyReview!.request, message: "發生在週三" });
+    await act(async () => { result.current.confirmPrivacyReview(edited); await pending; });
+    const last = result.current.messages.filter(message => message.role === "user").at(-1)!;
+    expect(last.content).toBe("發生在週三");
+    expect(last.displayContent).toBeUndefined();
   });
 
   it("sends the exact approved full snapshot and persists only approved new content and summary", async () => {
@@ -212,6 +232,15 @@ describe("manual conversation privacy review", () => {
     expect(result.current.messages.at(-1)).toMatchObject(outcome === "stop" ? { isCancelled: true } : { isError: true });
     expect(JSON.stringify(result.current.messages)).not.toContain("PROVISIONAL_CANARY");
     expect(localStorage.getItem(STORAGE_KEY)).not.toContain("PROVISIONAL_CANARY");
+    expect(sendChat).toHaveBeenCalledOnce();
+  });
+
+  it("shows the developer-mode Gate explanation under the review failure", async () => {
+    vi.mocked(sendChat).mockRejectedValue(new ApiError(503, "審查失敗", "內容審查暫時無法完成，請重試", true, "事前審查（使用者輸入）：m 判斷信心 52%，低於門檻 70%（傾向：允許）。", "review_unavailable"));
+    const { result } = renderHook(() => useConversation("gate-debug"));
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await result.current.sendMessage("合成問題"); });
+    expect(result.current.messages.at(-1)).toMatchObject({ isError: true, content: "內容審查暫時無法完成，請重試。\n\n開發者資訊：事前審查（使用者輸入）：m 判斷信心 52%，低於門檻 70%（傾向：允許）。" });
     expect(sendChat).toHaveBeenCalledOnce();
   });
 

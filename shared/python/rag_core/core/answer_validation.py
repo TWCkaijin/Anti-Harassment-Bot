@@ -678,13 +678,39 @@ def verified_law_url(source: dict) -> str | None:
     return url
 
 
-def _source_bound_answer_urls(text, sources, action_urls):
+_OFFICIAL_HOST_SUFFIXES = (".gov.tw", ".edu.tw")
+
+
+def curated_remedy_urls(sources, content_by_id) -> dict[str, str]:
+    """Official https links written in retrieved remedy documents.
+
+    The remedy corpus is curated by administrators and its entries are plain
+    Markdown without per-document source metadata, so an exact link printed in a
+    retrieved entry is the evidence. Only https links on government or education
+    domains qualify; the model cannot introduce a link that is not in the text.
+    """
+    urls: dict[str, str] = {}
+    for source in sources:
+        if source.get("type") != "remedy":
+            continue
+        for match in _ANSWER_LINK.finditer(content_by_id.get(source["doc_id"], "")):
+            raw = match.group("markdown") or match.group("autolink") or match.group("bare")
+            parsed = urlsplit(raw)
+            if parsed.scheme == "https" and (parsed.hostname or "").endswith(
+                _OFFICIAL_HOST_SUFFIXES
+            ):
+                urls.setdefault(raw, source["doc_id"])
+    return urls
+
+
+def _source_bound_answer_urls(text, sources, action_urls, remedy_urls=None):
     """Build visible links from approved destinations before producing a stream delta."""
     official = {
         source["source_url"]: source["doc_id"]
         for source in sources
         if (verified_law_url(source) if source.get("type") == "law" else _official_source(source))
     }
+    official.update(remedy_urls or {})
     trusted = sorted(set(official).union(action_urls), key=len, reverse=True)
     supported_ids = set()
     unsupported = False
@@ -701,15 +727,21 @@ def _source_bound_answer_urls(text, sources, action_urls):
                     url, suffix = candidate, trailing
                     break
         if url is None:
+            # An ungrounded link is dropped, leaving only a markdown link's own label,
+            # rather than printing a placeholder the user cannot act on.
             unsupported = True
-            return (match.group("label") or "") + "〔官方網址待核對〕"
+            return match.group("label") or ""
         if url in official:
             supported_ids.add(official[url])
         if match.group("markdown"):
             return match.group()
         return f"[官方來源](<{url}>)" + suffix
 
-    return _ANSWER_LINK.sub(replace, text), supported_ids, unsupported
+    rewritten = _ANSWER_LINK.sub(replace, text)
+    if unsupported:
+        rewritten = re.sub(r"[（(]\s*[）)]", "", rewritten)
+        rewritten = re.sub(r"[:：]\s*(?=\n|$)", "", rewritten)
+    return rewritten, supported_ids, unsupported
 
 
 def _source_bound_contacts(
@@ -906,6 +938,7 @@ def check_answer_units(
     """
     by_id = {source["doc_id"]: source for source in sources}
     content_by_id = {doc["source"]["doc_id"]: doc["content"] for doc in documents or []}
+    remedy_urls = curated_remedy_urls(sources, content_by_id)
     masked_phone = _MASKED_OFFICIAL_PHONE_DECLARATION.fullmatch(message)
     if masked_phone and not _has_official_phone_for_agency(
         masked_phone.group("agency"), sources, documents or []
@@ -977,7 +1010,7 @@ def check_answer_units(
         section_text = section.text
         if trusted_action_urls is not None:
             section_text, link_ids, unverified_link = _source_bound_answer_urls(
-                section_text, selected, trusted_action_urls
+                section_text, selected, trusted_action_urls, remedy_urls
             )
             retained_ids.update(link_ids)
             if unverified_link and diagnostics is not None:

@@ -85,6 +85,29 @@ class RunInput(Input):
     external_confirmed: Literal[True]
 
 
+class PreviewInput(Input):
+    """One ad-hoc query; nothing is stored. The client masks the text first."""
+
+    query: str = Field(min_length=1, max_length=4000)
+    data_types: list[Kind] = Field(min_length=1, max_length=3)
+    settings: Settings
+    external_confirmed: Literal[True]
+
+    @field_validator("query")
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError("Query cannot be blank")
+        return value
+
+    @field_validator("data_types")
+    @classmethod
+    def unique_types(cls, value):
+        if len(value) != len(set(value)):
+            raise ValueError("Duplicate data types")
+        return sorted(value)
+
+
 class PrepareInput(Input):
     case_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     settings: Settings

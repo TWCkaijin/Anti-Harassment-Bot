@@ -10,10 +10,12 @@ interface Props {
   onStartEdit?: () => void;
   onClose: () => void;
   canRegenerate?: boolean;
+  /** Present only when the backend masked identifiers in this conversation. */
+  maskedPii?: { count: number; kinds: string[]; items?: { type: string; value: string }[] };
 }
 
 /** One current conversation summary, not a snapshot of the avatar's reply. */
-export default function CaseSummary({ context, onSave, onStartEdit, onClose, canRegenerate = false }: Props) {
+export default function CaseSummary({ context, onSave, onStartEdit, onClose, canRegenerate = false, maskedPii }: Props) {
   const { t } = useI18n();
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -23,6 +25,8 @@ export default function CaseSummary({ context, onSave, onStartEdit, onClose, can
   const summary: SummaryCaseContext = context.schema_version === 3 ? context : {
     schema_version: 3, revision: context.revision, facts: {}, summary: toSummaryText(context), summary_origin: "migration",
   };
+  // Server kinds are rule ids with translations; browser kinds are already readable labels.
+  const kindLabel = (kind: string) => (t as unknown as Record<string, string>)[`piiKind_${kind}`] ?? (/^[a-z0-9_]+$/.test(kind) ? t.piiKindOther : kind);
   const oversized = (draft ?? summary).summary.length > MAX_SUMMARY_LENGTH;
 
   useEffect(() => {
@@ -42,7 +46,7 @@ export default function CaseSummary({ context, onSave, onStartEdit, onClose, can
   };
   return createPortal(<div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/35 p-4" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
-      className="flex max-h-[85dvh] w-full max-w-xl flex-col overflow-y-auto rounded-3xl border border-outline/15 bg-white p-5 shadow-xl sm:p-7"
+      className="flex max-h-[85dvh] w-full max-w-xl flex-col overflow-y-auto rounded-3xl border border-outline/15 bg-surface p-5 shadow-xl sm:p-7"
       onKeyDown={event => {
         if (event.key === "Escape") { event.stopPropagation(); onClose(); }
         if (event.key !== "Tab") return;
@@ -66,10 +70,23 @@ export default function CaseSummary({ context, onSave, onStartEdit, onClose, can
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={() => setDraft(null)} className="min-h-11 rounded-xl px-4 text-sm text-on-surface">{t.cancel}</button>
           <button type="button" disabled={oversized} onClick={() => save(false)} className="min-h-11 rounded-xl border border-primary/30 px-4 text-sm text-primary disabled:opacity-40">{t.caseSummarySave}</button>
-          <button type="button" disabled={!canRegenerate || oversized} onClick={() => save(true)} className="min-h-11 rounded-xl bg-primary px-4 text-sm text-white disabled:opacity-40">{t.caseSummarySaveAnswer}</button>
+          <button type="button" disabled={!canRegenerate || oversized} onClick={() => save(true)} className="min-h-11 rounded-xl bg-primary px-4 text-sm text-on-primary disabled:opacity-40">{t.caseSummarySaveAnswer}</button>
         </div>
       </> : <>
         <div className="min-h-24 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-surface-container-low p-4 text-sm leading-relaxed text-on-surface">{summary.summary || t.caseSummaryEmpty}</div>
+        {maskedPii && <section aria-labelledby={`${titleId}-masked`} className="mt-4 rounded-xl border border-secondary/20 bg-secondary-fixed/30 p-4 text-sm text-on-surface">
+          <h3 id={`${titleId}-masked`} className="flex items-center gap-1.5 font-medium"><MaterialIcon icon="shield_with_heart" size={18} />{t.caseSummaryMasked}</h3>
+          <p className="mt-1 text-xs leading-relaxed text-on-surface/70">{t.caseSummaryMaskedNote}</p>
+          {maskedPii.items && maskedPii.items.length > 0 ? <ul className="mt-2 space-y-1.5">
+            {maskedPii.items.map(item => <li key={`${item.type}:${item.value}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface/80 px-3 py-2">
+              <span className="break-all font-mono text-sm">{item.value}</span>
+              <span className="shrink-0 rounded-full bg-secondary-fixed/60 px-2.5 py-0.5 text-xs text-on-surface/80">{kindLabel(item.type)}</span>
+            </li>)}
+          </ul> : maskedPii.kinds.length > 0 && <ul className="mt-2 flex flex-wrap gap-1.5">
+            {maskedPii.kinds.map(kind => <li key={kind} className="rounded-full bg-surface/80 px-2.5 py-1 text-xs">{kindLabel(kind)}</li>)}
+          </ul>}
+          <p className="mt-2 text-xs text-on-surface/60">{t.caseSummaryMaskedMessages(maskedPii.count)}</p>
+        </section>}
         <button type="button" onClick={() => { onStartEdit?.(); setDraft(summary); }} className="mt-4 min-h-11 self-end rounded-xl border border-outline/20 px-4 text-sm text-primary">{t.caseSummaryEdit}</button>
       </>}
     </div>

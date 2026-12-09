@@ -123,6 +123,9 @@ class ChatRequest(BaseModel):
     image_base64: str | None = Field(default=None, description="使用者上傳的圖片 (base64 data URL)")
     contract_version: Literal[4] = 4
     regenerate_from_summary: bool = False
+    response_language: Literal["zh-TW", "en"] = Field(
+        default="zh-TW", description="回覆語言，跟隨使用者介面語言"
+    )
     case_context: CaseContext | None = None
     clarification_answer: ClarificationAnswer | None = None
 

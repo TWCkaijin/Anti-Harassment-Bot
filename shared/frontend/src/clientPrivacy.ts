@@ -1,10 +1,11 @@
 /** Local-only review of the complete chat payload. No text leaves this module. */
 import type { ChatRequest } from "./api";
-import { CHAT_CONTRACT_VERSION } from "./chatContract";
+import { CHAT_CONTRACT_VERSION, RESPONSE_LANGUAGES } from "./chatContract";
 import { FACT_KEYS, isCaseContext, isFactKey, isRecord, type CaseContext, type ClarificationAnswer } from "./caseFacts";
 import { validateImageDataUrl } from "./imageUpload";
 
 export interface PrivacyField { path: string[]; label: string; text: string; readOnly?: boolean }
+export interface MaskedValue { type: string; value: string }
 export interface PrivacyFinding { path: string[]; type: string; count: number }
 export interface PrivacyDraft { request: ChatRequest; fields: PrivacyField[]; findings: PrivacyFinding[]; warnings: string[] }
 export class ClientPrivacyError extends Error {
@@ -29,7 +30,7 @@ function datePair(value: string, prefix: string): boolean {
 }
 
 /** Conservative format checks plus explicit local hidden terms; never a claim of complete anonymization. */
-function redact(value: string, path: string[], hiddenTerms: string[], findings: PrivacyFinding[]): string {
+function redact(value: string, path: string[], hiddenTerms: string[], findings: PrivacyFinding[], capture?: MaskedValue[]): string {
   let result = canonicalText(value);
   if (result !== value) findings.push({ path, type: "正規化全形字元或隱藏字元", count: 1 });
   const replace = (pattern: RegExp, replacement: string, type: string, keep?: (match: string, start: number, source: string) => boolean) => {
@@ -39,6 +40,7 @@ function redact(value: string, path: string[], hiddenTerms: string[], findings: 
       const start = args[args.length - 2] as number;
       if (keep?.(match, start, source)) return match;
       count += 1;
+      capture?.push({ type, value: match });
       return replacement;
     });
     if (count) findings.push({ path, type, count });
@@ -49,6 +51,7 @@ function redact(value: string, path: string[], hiddenTerms: string[], findings: 
     const parts = result.split(term);
     if (parts.length > 1) {
       result = parts.join(`[已隱藏資訊${index + 1}]`);
+      capture?.push({ type: "自訂隱藏內容", value: term });
       findings.push({ path, type: "自訂隱藏內容", count: parts.length - 1 });
     }
   });
@@ -66,8 +69,53 @@ function redact(value: string, path: string[], hiddenTerms: string[], findings: 
   replace(/(?<![A-Za-z0-9:])(?:[A-Fa-f0-9]{1,4}:){7}[A-Fa-f0-9]{1,4}(?![A-Za-z0-9:])/g, "[IP位址]", "IP位址");
   replace(/(?<![A-Za-z0-9:])(?:[A-Fa-f0-9]{1,4}:){0,6}[A-Fa-f0-9]{0,4}::(?:[A-Fa-f0-9]{1,4}:){0,6}[A-Fa-f0-9]{0,4}(?![A-Za-z0-9:])/g, "[IP位址]", "IP位址");
   replace(/(?:真實姓名|姓名|住家地址|聯絡地址|居住地址|地址)\s*[:：]\s*[^\n，。；;、[\]]+/g, "[姓名或地址已隱藏]", "標示的姓名或地址");
+  // Names are masked only where the wording says they are names (see NAME_RULES).
+  const knownNames = new Set<string>();
+  for (const pattern of NAME_RULES) {
+    let count = 0;
+    result = result.replace(pattern, (match: string, lead: string, name: string) => {
+      if (NOT_NAMES.test(name) || NOT_NAME_ENDINGS.test(name)) return match;
+      count += 1;
+      knownNames.add(name);
+      capture?.push({ type: "姓名", value: name });
+      return `${lead}[姓名]`;
+    });
+    if (count) findings.push({ path, type: "姓名", count });
+  }
+  // Once a name is known, mask its other mentions too (full name, and the given name of a
+  // three-character name), because the wording that revealed it is now gone.
+  const mentions = new Set(knownNames);
+  knownNames.forEach(name => { if (name.length === 3 && SURNAMES.includes(name[0])) mentions.add(name.slice(1)); });
+  let remembered = 0;
+  [...mentions].sort((a, b) => b.length - a.length).forEach(mention => {
+    const parts = result.split(mention);
+    if (parts.length > 1) {
+      result = parts.join("[姓名]");
+      remembered += parts.length - 1;
+      capture?.push({ type: "姓名", value: mention });
+    }
+  });
+  if (remembered) {
+    const existing = findings.find(item => item.type === "姓名" && item.path === path);
+    if (existing) existing.count += remembered; else findings.push({ path, type: "姓名", count: remembered });
+  }
   return result;
 }
+
+const SURNAMES = "王李張劉陳楊黃趙吳周徐孫馬朱胡林郭何高羅鄭梁謝宋唐許韓鄧曹彭曾蕭田董潘袁葉程蘇魏呂丁任沈姚盧姜崔鐘鍾譚陸汪范金石廖賴侯戴江白余游顧孟秦尹薛段麥簡柳龔杜溫方柯洪蔡施詹龐鄒錢歐池邱丘涂卓湯傅顏藍俞康黎翁紀萬連巫殷于";
+const NAME = `((?:歐陽|司馬|[${SURNAMES}])[\\u4e00-\\u9fff]{1,2})`;
+const NAME_END = "[\\s，。！？、；：,.!?」]";
+const ROLES = "主管|同事|老師|教授|經理|同學|對方|老闆|學長|學姐|學弟|學妹|室友|鄰居|客戶|組長|主任|上司|長官|助教|教官";
+// Capture 1 is context kept as written, capture 2 the name. Keep in step with
+// rag_core.core.anonymizer, which masks the same wording on the server.
+const NAME_RULES = [
+  new RegExp(`((?:我叫|我是|名叫|名字是|名字叫|姓名是|姓名為|本人是|本人叫|他叫|她叫|對方叫|那個人叫)\\s*)${NAME}(?=${NAME_END}|$)`, "g"),
+  new RegExp(`((?:${ROLES})\\s*)${NAME}(?=說|在|的|傳|寄|一直|跟|和|對|把|要|又|曾|還|都|常|就|昨天|今天|每|有|會|問|叫|約|是|也|先生|小姐|${NAME_END}|$)`, "g"),
+  new RegExp(`()${NAME}(?=先生|小姐|女士|經理|主任|教授|組長|董事長|老闆|主管|課長|科長|助理)`, "g"),
+];
+// Ordinary words that begin with a surname character, and endings of job or group words.
+const NOT_NAMES = /^(?:高中|高職|高層|高興|高度|高級|高峰|金融|白天|白色|黃色|紅色|方面|方式|方法|周末|周圍|馬上|程式|任何|許多|石油|田徑|田野|江湖|林業|何時|何況|任職|任務|任意|魏晉|連續|連結|金額|金錢|方案|方向|白領|程度|程序|謝謝|唐突|余下|萬一|萬分|于是|高一|高二|高三|高年|高低)/;
+const NOT_NAME_ENDINGS = /[生師員者人長工族職業界]$/;
 
 function freeze<T>(value: T): T {
   if (value && typeof value === "object") { Object.values(value).forEach(freeze); Object.freeze(value); }
@@ -120,6 +168,10 @@ function buildDraft(input: ChatRequest, hiddenTerms: string[]): PrivacyDraft {
   if (input.regenerate_from_summary !== undefined) {
     if (typeof input.regenerate_from_summary !== "boolean") throw invalid();
     request.regenerate_from_summary = input.regenerate_from_summary;
+  }
+  if (input.response_language !== undefined) {
+    if (!(RESPONSE_LANGUAGES as readonly string[]).includes(input.response_language)) throw invalid();
+    request.response_language = input.response_language;
   }
   if (input.case_context !== undefined) {
     const context = input.case_context;
@@ -213,4 +265,12 @@ export function reviewedRequestBody(request: ChatRequest): string {
   const body = approved.get(request);
   if (!body || JSON.stringify(request) !== body) throw new ClientPrivacyError("review_required", "請先完成瀏覽器中的隱私檢查，再重新送出。");
   return body;
+}
+
+/** What the local rules would mask in one text, kept on this device only so the person can review it. */
+export function findMaskedValues(text: string, hiddenTerms: string[] = []): MaskedValue[] {
+  const captured: MaskedValue[] = [];
+  redact(text, ["message"], hiddenTerms, [], captured);
+  const seen = new Set<string>();
+  return captured.filter(item => { const key = `${item.type}\u0000${item.value}`; if (seen.has(key)) return false; seen.add(key); return true; });
 }

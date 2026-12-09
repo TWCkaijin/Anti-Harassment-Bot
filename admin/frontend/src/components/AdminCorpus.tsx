@@ -25,6 +25,7 @@ import CorpusJobs from "./CorpusJobs";
 import { CorpusDrafts, CorpusMapping } from "./CorpusDrafts";
 import { downloadBlob, errorMessage } from "@rag/shared/browser";
 import { KindSelect, RecordDetail } from "./CorpusParts";
+import { SourceActionsMenu, SourcePanel, type SourceAction } from "./CorpusSourceActions";
 import { KIND_LABELS, STATE_LABELS } from "../services/corpusLabels";
 
 const VIEW_TABS = [
@@ -62,6 +63,8 @@ export default function AdminCorpus({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [focusDelete, setFocusDelete] = useState(false);
+  const [replaceNotice, setReplaceNotice] = useState("");
 
   const detailRequest = useRef<AbortController | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
@@ -221,6 +224,7 @@ export default function AdminCorpus({
     setPages([null]);
     setSelected(null);
     setError("");
+    if (next !== "import") setReplaceNotice("");
   };
 
   const openSource = async (id: string, nextChunkCursor?: string | null) => {
@@ -246,13 +250,13 @@ export default function AdminCorpus({
     }
   };
 
-  const download = async () => {
-    if (!selected) return;
+  const download = async (target: CorpusSource | null = selected) => {
+    if (!target) return;
     setBusy(true);
     setError("");
     try {
-      const blob = await downloadSource(selected.source_id);
-      downloadBlob(blob, selected.filename);
+      const blob = await downloadSource(target.source_id);
+      downloadBlob(blob, target.filename);
     } catch (failure) {
       if (alive.current) setError(errorMessage(failure, "資料操作失敗"));
     } finally {
@@ -327,6 +331,23 @@ export default function AdminCorpus({
       if (alive.current) setError(errorMessage(failure, "資料操作失敗"));
     } finally {
       if (alive.current) setBusy(false);
+    }
+  };
+
+  const runAction = (source: CorpusSource, action: SourceAction) => {
+    if (action === "view" || action === "delete") {
+      setFocusDelete(action === "delete");
+      void openSource(source.source_id);
+    } else if (action === "download") {
+      void download(source);
+    } else {
+      navigate("import");
+      setKind(source.kind);
+      setTitle(source.title);
+      setFile(null);
+      setPreview(null);
+      setDraft(null);
+      setReplaceNotice(`正在為「${source.title}」準備新版本。新版本加入後，請回到「完整來源」刪除舊來源，避免檢索到重複內容。`);
     }
   };
 
@@ -408,34 +429,50 @@ export default function AdminCorpus({
                 <thead className="bg-surface-container">
                   <tr>
                     <th className="p-3">來源</th>
-                    <th className="p-3">類型</th>
-                    <th className="p-3">片段</th>
-                    <th className="p-3">狀態</th>
+                    <th className="hidden whitespace-nowrap p-3 sm:table-cell">類型</th>
+                    <th className="hidden whitespace-nowrap p-3 sm:table-cell">片段</th>
+                    <th className="whitespace-nowrap p-3">狀態</th>
+                    <th className="sticky right-0 w-16 bg-surface-container p-3 text-right"><span className="sr-only">操作</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {sources.map((source) => (
-                    <tr key={source.source_id} className="border-t border-outline/20">
+                    <tr
+                      key={source.source_id}
+                      aria-selected={selected?.source_id === source.source_id}
+                      className={`border-t border-outline/20 ${selected?.source_id === source.source_id ? "bg-primary/5" : "hover:bg-surface-container-low"}`}
+                    >
                       <td className="p-3">
                         <button
                           disabled={busy}
-                          className="text-left font-medium text-primary underline"
+                          className="text-left font-medium text-primary hover:underline"
                           onClick={() => {
+                            setFocusDelete(false);
                             void openSource(source.source_id);
                           }}
                         >
                           {source.title || source.filename}
                         </button>
-                        <p className="mt-1 text-xs text-on-surface/50">{source.filename}</p>
+                        <p className="mt-1 break-all text-xs text-on-surface/50">{source.filename}</p>
+                        <p className="mt-1 text-xs text-on-surface/60 sm:hidden">{KIND_LABELS[source.kind]} · {source.chunk_count} 片段</p>
                       </td>
-                      <td className="p-3">{KIND_LABELS[source.kind]}</td>
-                      <td className="p-3">{source.chunk_count}</td>
-                      <td className="p-3">{STATE_LABELS[source.status] ?? source.status}</td>
+                      <td className="hidden whitespace-nowrap p-3 sm:table-cell">{KIND_LABELS[source.kind]}</td>
+                      <td className="hidden whitespace-nowrap p-3 sm:table-cell">{source.chunk_count}</td>
+                      <td className="whitespace-nowrap p-3">{STATE_LABELS[source.status] ?? source.status}</td>
+                      <td className={`sticky right-0 p-1 text-right ${selected?.source_id === source.source_id ? "bg-primary-container" : "bg-white"}`}>
+                        <SourceActionsMenu
+                          name={source.title || source.filename}
+                          disabled={busy}
+                          canDownload={source.original_available !== false}
+                          canDelete={source.status === "active"}
+                          onAction={(action) => runAction(source, action)}
+                        />
+                      </td>
                     </tr>
                   ))}
                   {!sources.length && (
                     <tr>
-                      <td colSpan={4} className="p-5 text-center text-on-surface/60">
+                      <td colSpan={5} className="p-5 text-center text-on-surface/60">
                         尚無已核對的完整來源。既有片段可從「所有資料片段」查看。
                       </td>
                     </tr>
@@ -470,24 +507,32 @@ export default function AdminCorpus({
           </div>
 
           {selected && (
-            <article className="space-y-4 rounded-lg border border-primary/30 p-5" aria-label="來源內容">
+            <SourcePanel title={selected.title} label="來源內容" onClose={() => { setSelected(null); setDeleteName(""); }}>
+            <article className="space-y-4" aria-label="來源詳情">
               <div className="flex flex-wrap justify-between gap-3">
                 <div>
-                  <h4 className="font-bold">{selected.title}</h4>
-                  <p className="mt-1 text-xs text-on-surface/60">
+                  <p className="text-xs text-on-surface/60">
                     {selected.filename} · {selected.chunk_count} 片段 ·{" "}
                     {STATE_LABELS[selected.status] ?? selected.status}
                   </p>
                 </div>
-                <button
-                  className="text-sm text-primary underline disabled:opacity-40"
-                  disabled={!selected.original_available || busy}
-                  onClick={() => {
-                    void download();
-                  }}
-                >
-                  下載完整原始檔
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-outline/25 px-3 text-sm text-primary disabled:opacity-40"
+                    disabled={!selected.original_available || busy}
+                    onClick={() => {
+                      void download();
+                    }}
+                  >
+                    下載完整原始檔
+                  </button>
+                  <button
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-outline/25 px-3 text-sm text-primary"
+                    onClick={() => runAction(selected, "replace")}
+                  >
+                    以新檔案更新
+                  </button>
+                </div>
               </div>
               {!selected.original_available && (
                 <p className="text-sm text-on-surface/60">
@@ -509,11 +554,12 @@ export default function AdminCorpus({
                 </button>
               )}
               {selected.status === "active" && (
-                <div className="space-y-2 border-t border-outline/30 pt-4">
+                <div id="corpus-delete-source" className="space-y-2 rounded-xl border border-error/25 bg-error/5 p-4">
                   <label className="block text-sm">
                     刪除完整來源：輸入「{selected.title}」確認
                     <input
                       aria-label="刪除來源確認名稱"
+                      data-autofocus={focusDelete || undefined}
                       className="input mt-2 w-full"
                       value={deleteName}
                       onChange={(event) => setDeleteName(event.target.value)}
@@ -534,12 +580,16 @@ export default function AdminCorpus({
                 </div>
               )}
             </article>
+            </SourcePanel>
           )}
         </>
       )}
 
       {view === "import" && (
         <div className="space-y-4">
+          {replaceNotice && (
+            <p role="status" className="rounded-lg border border-primary/25 bg-primary/5 p-3 text-sm">{replaceNotice}</p>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium">
               來源檔案

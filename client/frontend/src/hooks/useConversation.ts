@@ -4,7 +4,7 @@
  * 後端不保存任何對話，所有歷史由前端管理並在每次請求時傳送。
  */
 import { createChatMetrics } from "../services/chatMetrics";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -16,6 +16,7 @@ import {
   type ChatProgress,
   type ChatResponse,
   type ChatRequest,
+  type ResponseLanguage,
   type CaseContext,
   type FactUpdate,
   type AnalysisEntry,
@@ -29,7 +30,7 @@ import {
 import { applySummaryUpdate, emptySummaryContext, hasCaseContext, isCaseContext, normalizeCaseContext, parseFact, toSummaryContext, type ClarificationDraft, type LegacyCaseContext } from "@rag/shared/caseFacts";
 import { appendReasoning } from "@rag/shared/reasoning";
 import { preparePrivateRequest } from "@rag/shared/privateRequest";
-import type { PrivacyDraft } from "@rag/shared/clientPrivacy";
+import { approvePrivacyDraft, createPrivacyDraft, findMaskedValues, type PrivacyDraft } from "@rag/shared/clientPrivacy";
 import { loadConversationStorage, recoverConversationMigration, saveConversationStorage, STORAGE_KEY, type StorageIssue } from "./conversationStorage";
 import { appendProcessingStep, type ConversationMessage, type ProcessingPhase, type ReplyContext, type ProcessingTrace } from "@rag/shared/chat-ui";
 import { errorMessage } from "@rag/shared/browser";
@@ -101,7 +102,18 @@ function delay(milliseconds: number, signal: AbortSignal): Promise<void> {
 
 // ── Hook ─────────────────────────────────────────────────────────────────
 
-export function useConversation(sessionId?: string, confirmPrivacyBeforeSending = false) {
+/** The quoted question plus the answer text that follows it, so the bubble can show the reply style. */
+function replyAnswersFrom(replyContext: ReplyContext | undefined, text: string) {
+  const question = replyContext?.answers?.[0]?.question;
+  if (!question || !text.startsWith(`${question}\n`)) return [];
+  const answer = text.slice(question.length + 1).trim();
+  return answer ? [{ question, answer }] : [];
+}
+
+export function useConversation(sessionId?: string, confirmPrivacyBeforeSending = false, responseLanguage: ResponseLanguage = "zh-TW") {
+  // Read at send time, so switching the interface language applies to the next message.
+  const responseLanguageRef = useRef(responseLanguage);
+  useLayoutEffect(() => { responseLanguageRef.current = responseLanguage; }, [responseLanguage]);
   const [initialState] = useState(() => {
     const storage = loadConversationStorage();
     const loaded = storage.sessions;
@@ -382,6 +394,7 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
       const candidate = createChatRequest(historyAfterEdit.filter(message => !message.superseded && message.requestKind !== "regeneration"), normalizedUserInput, imageBase64);
       candidate.case_context = structuredClone(caseContext);
       if (regenerationOriginId) candidate.regenerate_from_summary = true;
+      candidate.response_language = responseLanguageRef.current;
       if (typedAnswer) candidate.clarification_answer = typedAnswer;
 
       let request: ChatRequest;
@@ -415,9 +428,19 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
       const userMsg: ConversationMessage = {
         id: generateId(), role: "user", content: request.message, timestamp: Date.now(),
         ...(request.image_base64 ? { imageUrl: request.image_base64 } : {}),
-        ...(request.clarification_answer ? { replyContext: { answers: [], factsRevision: startingRevision, clarificationAnswer: request.clarification_answer } } : {}),
+        ...(request.clarification_answer ? { replyContext: { answers: replyAnswersFrom(replyContext, request.message), factsRevision: startingRevision, clarificationAnswer: request.clarification_answer } } : {}),
         requestKind: regenerationOriginId ? "regeneration" : typedAnswer ? "clarification" : "request",
       };
+      // The browser masks before sending, so the server never sees these values.
+      // Keep only what was actually removed from the approved text, on this device.
+      const locallyMasked = findMaskedValues(normalizedUserInput).filter(item => !request.message.includes(item.value));
+      // Show the typed text only when the sent text is exactly its automatic masking; if the user
+      // edited the message in the privacy review, the bubble must show what was actually sent.
+      const autoMasked = approvePrivacyDraft(createPrivacyDraft(candidate)).message;
+      const displayText = connectionRef.current.clientSettings?.development_mode !== true && normalizedUserInput !== request.message && request.message === autoMasked && !request.image_base64 ? normalizedUserInput : undefined;
+      if (locallyMasked.length) userMsg.localMaskedPii = locallyMasked;
+      // Outside dev mode the bubble keeps what the user typed; only the masked text is sent and stored.
+      if (displayText) userMsg.displayContent = displayText;
       userMsg.originRequestId = regenerationOriginId ?? (typedAnswer ? latestUserRequest(targetSession.messages)?.id : userMsg.id);
       setSessions(previous => previous.map(session => session.id === targetSessionId && isOwner() ? {
         ...session,
@@ -563,7 +586,7 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
         if (wasRetracted) {
           // A denied turn may only leave the replacement refusal. Do not retain
           // earlier guidance, retrieval, analysis, or proposed case updates.
-          commitAssistant({ id: assistantId, role: "assistant", content: response.reply, timestamp: assistantTimestamp });
+          commitAssistant({ id: assistantId, role: "assistant", content: response.reply, timestamp: assistantTimestamp, debugGateReviews: response.debug_gate_reviews });
           metrics.finish("success");
           return true;
         }
@@ -573,12 +596,16 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
           content: response.reply,
           timestamp: assistantTimestamp,
           anonymized: response.anonymized,
+          maskedPii: Array.isArray(response.masked_pii) ? response.masked_pii.filter(item => item && typeof item.type === "string" && Number.isSafeInteger(item.start) && Number.isSafeInteger(item.end) && item.start >= 0 && item.end > item.start).map(({ type, start, end }) => ({ type, start, end })) : undefined,
+          maskedPiiTypes: Array.isArray(response.masked_pii_types) ? response.masked_pii_types.filter(kind => typeof kind === "string") : undefined,
           ragUsed: response.rag_used,
           suggestedReplies: response.suggested_replies,
           actionButtons: response.action_buttons,
           interactionMode: response.interaction_mode,
           clarifyingQuestions: response.clarifying_questions,
           debugToolCalls: response.debug_tool_calls,
+          debugGateReviews: response.debug_gate_reviews,
+          skillsUsed: Array.isArray(response.skills_used) ? response.skills_used.filter(skill => skill && typeof skill.id === "string" && typeof skill.name === "string").map(({ id, name }) => ({ id, name })) : undefined,
           contractVersion: response.contract_version,
           clarification: response.clarification,
           analysis: response.analysis,
@@ -596,7 +623,9 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
         }
         metrics.finish("error", undefined, err instanceof ApiError ? err.status : undefined);
         const errorMsg = err instanceof ApiError
-          ? err.code === "review_unavailable" ? "內容審查暫時無法完成，請重試。" : `服務暫時無法使用：${err.debugMessage ?? err.detail ?? err.message}`
+          ? err.code === "review_unavailable"
+            // Developer mode adds the Gate's stage, confidence and threshold; never request text.
+            ? `內容審查暫時無法完成，請重試。${err.debugMessage ? `\n\n開發者資訊：${err.debugMessage}` : ""}` : `服務暫時無法使用：${err.debugMessage ?? err.detail ?? err.message}`
           : "網路連線失敗，請稍後再試";
         setError(errorMsg);
         commitAssistant({
