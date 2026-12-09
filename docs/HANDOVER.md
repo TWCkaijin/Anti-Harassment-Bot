@@ -100,7 +100,7 @@
 | 範圍 | 限制 |
 | --- | --- |
 | PII 遮罩 | Client 只用規則遮罩，可能漏掉自由文字中的人名、單位或事件細節。Tiny NER 在 120 則合成集召回率 31.5%（有效輸出 41/120），16 則診斷集 10.3%，P95 延遲 11–22 秒，未達門檻；16 則標註仍待獨立人工審定。 |
-| 後端姓名 NER | Admin 設定頁「姓名辨識模型」開關（`enable_name_ner`，預設關）控制是否使用；`NAME_NER_REQUIRED=1` 則一律啟用且載入失敗即停止服務。已部署的 Client 函式（有 `K_SERVICE`）會在背景載入：啟動時從作者的 Hugging Face 下載並驗證 SHA-256，約 8 秒，記憶體 1 GB。`NAME_NER_ENABLED=1` 僅供本機開發覆寫。 |
+| 後端姓名 NER | Admin 設定頁「姓名辨識模型」開關（`enable_name_ner`，預設關）完全控制是否使用，沒有強制模式；模型載入失敗時只用規則。第一次用到時才從作者的 Hugging Face 下載並驗證 SHA-256（約 8 秒，之後同一實例不再下載；失敗 60 秒後才重試），記憶體 1 GB。不在載入時啟動背景執行緒，因為 Functions Framework 會 fork worker。`NAME_NER_ENABLED=1` 僅供本機開發覆寫。 |
 | Tiny NER 授權 | GPL-3.0。權重不在 repository，Preview 建置預設不打包（需 `MASKING_TINY_BUNDLE=1`）。若要用於使用者功能，需先確認 GPL-3.0 可接受或改用寬鬆授權模型。見 [第三方授權](../THIRD_PARTY_NOTICES.md)。 |
 | 法規分類評估 | 工作簿只有一輪部分重播（15 案完成 7 案、43 輪完成 17 輪），早於最新後端修正。不能據此宣稱真實案例準確率。 |
 | 檢索資料 | Preview `app-dev` 有 13 篇已核對官方來源的法條摘要；`data/documents` 的舊 seed 部分缺少來源與版本 metadata，匯入前需核對。PDF 匯入不含 OCR。 |

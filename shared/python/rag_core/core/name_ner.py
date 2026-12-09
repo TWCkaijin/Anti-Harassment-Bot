@@ -7,8 +7,9 @@ checked against a SHA-256, and cached under ``NAME_NER_CACHE_DIR`` (default: the
 temporary directory, which is the writable location on Firebase Functions).
 
 Environment:
-- ``NAME_NER_ENABLED=1``  download and use the model when possible; otherwise rules only.
-- ``NAME_NER_REQUIRED=1`` implies enabled and fails closed: no model means no service.
+- The admin setting ``enable_name_ner`` decides whether NER runs; if the model cannot be
+  loaded the rules alone are used.
+- ``NAME_NER_ENABLED=1``  default for callers that pass no setting (local development only).
 - ``NAME_NER_MODEL_DIR``  use an existing directory holding ``pytorch_model.bin``,
   ``config.json`` and ``vocab.txt`` instead of downloading (offline or local development).
 """
@@ -22,6 +23,7 @@ import pickle
 import re
 import tempfile
 import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -48,23 +50,32 @@ _PREFIX = "albert.encoder.albert_layer_groups.0.albert_layers.0."
 
 
 class NameNerUnavailable(RuntimeError):
-    """Raised instead of silently skipping NER when ``NAME_NER_REQUIRED`` is on."""
+    """The NER weights could not be fetched or verified; callers fall back to the rules."""
 
 
 def _flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def is_required() -> bool:
-    return _flag("NAME_NER_REQUIRED")
-
-
 def is_enabled() -> bool:
-    return is_required() or _flag("NAME_NER_ENABLED")
+    return _flag("NAME_NER_ENABLED")
 
 
 _lock = threading.Lock()
-_state: dict[str, object] = {"loaded": False, "model": None}
+_state: dict[str, object] = {"loaded": False, "model": None, "failed_at": None}
+_RETRY_AFTER_SECONDS = 60
+_DOWNLOAD_DEADLINE_SECONDS = 60
+
+
+def _reset_after_fork() -> None:
+    # Functions Framework imports the app in the gunicorn master and then forks the worker.
+    # A lock held by another thread at that moment would stay locked forever in the child.
+    global _lock
+    _lock = threading.Lock()
+    _state.update(loaded=False, model=None, failed_at=None)
+
+
+os.register_at_fork(after_in_child=_reset_after_fork)
 
 
 # ── weights ──────────────────────────────────────────────────────────────────
@@ -119,15 +130,18 @@ def _download(directory: Path) -> None:
     import httpx
 
     directory.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + _DOWNLOAD_DEADLINE_SECONDS
     for name, checksum in _FILES.items():
         target = directory / name
         if _intact(target, checksum):
             continue
         partial = directory / f".{name}.part"
-        with httpx.stream("GET", _SOURCE + name, follow_redirects=True, timeout=60) as response:
+        with httpx.stream("GET", _SOURCE + name, follow_redirects=True, timeout=20) as response:
             response.raise_for_status()
             with partial.open("wb") as handle:
                 for block in response.iter_bytes():
+                    if time.monotonic() > deadline:
+                        raise NameNerUnavailable("downloading the NER weights took too long")
                     handle.write(block)
         if checksum and _sha256(partial) != checksum:
             partial.unlink(missing_ok=True)
@@ -230,28 +244,26 @@ def _build() -> _Albert:
 
 def _load() -> bool:
     with _lock:
-        if _state["loaded"]:
-            return _state["model"] is not None
+        if _state["model"] is not None:
+            return True
+        failed_at = _state["failed_at"]
+        if _state["loaded"] and (
+            failed_at is None or time.monotonic() - failed_at < _RETRY_AFTER_SECONDS
+        ):
+            return False
         _state["loaded"] = True
         try:
             _state["model"] = _build()
+            _state["failed_at"] = None
         except Exception as exc:  # noqa: BLE001 - optional layer must not break chat
             logger.warning("Name NER disabled: %s", exc)
-            _state["model"] = None
+            _state.update(model=None, failed_at=time.monotonic())
             return False
         return True
 
 
 def is_available() -> bool:
     return is_enabled() and _load()
-
-
-def check_startup() -> None:
-    """Refuse to start a service that must mask names with NER but cannot load it."""
-    if is_required() and not _load():
-        raise NameNerUnavailable(
-            f"NAME_NER_REQUIRED is set but the NER weights could not be loaded ({_model_dir()})"
-        )
 
 
 # ── decoding ─────────────────────────────────────────────────────────────────
@@ -317,30 +329,20 @@ def _repair(text: str, start: int, end: int, is_surname, is_word) -> tuple[int, 
     return start, end
 
 
-def preload() -> None:
-    """Warm the model in the background so the first masked request does not wait for it."""
-    threading.Thread(target=_load, name="name-ner-preload", daemon=True).start()
-
-
 def find_names(text: str, is_surname, is_word, wanted: bool | None = None) -> list[tuple[int, int]]:
     """Return repaired (start, end) person spans, or [] when NER is off or unavailable.
 
-    ``wanted`` is the admin switch; ``None`` falls back to the environment. A required
-    deployment (``NAME_NER_REQUIRED``) uses NER whatever the switch says.
+    ``wanted`` is the admin switch; ``None`` falls back to the environment.
     """
     if not text:
         return []
-    if not (is_required() or (is_enabled() if wanted is None else wanted)):
+    if not (is_enabled() if wanted is None else wanted):
         return []
     if not _load():
-        if is_required():
-            raise NameNerUnavailable("Name NER is required but the model is not available")
         return []
     try:
         repaired = [_repair(text, s, e, is_surname, is_word) for s, e in _raw_spans(text)]
     except Exception as exc:  # noqa: BLE001
-        if is_required():
-            raise NameNerUnavailable("Name NER is required but inference failed") from exc
         logger.warning("Name NER failed, using rules only: %s", exc)
         return []
     merged: list[tuple[int, int]] = []

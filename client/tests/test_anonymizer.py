@@ -130,7 +130,7 @@ def test_ordinary_words_that_start_with_a_surname_are_not_names(text):
 def _reset_ner(monkeypatch, **env):
     from rag_core.core import name_ner
 
-    for key in ("NAME_NER_ENABLED", "NAME_NER_REQUIRED", "NAME_NER_MODEL_DIR"):
+    for key in ("NAME_NER_ENABLED", "NAME_NER_MODEL_DIR"):
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -150,17 +150,11 @@ def test_ner_is_off_unless_enabled(monkeypatch):
     assert anonymize("沈知夏一直傳訊息給我").anonymized == "沈知夏一直傳訊息給我"
 
 
-def test_required_ner_fails_closed_when_the_model_is_missing(monkeypatch):
-    name_ner = _reset_ner(
-        monkeypatch, NAME_NER_REQUIRED="1", NAME_NER_MODEL_DIR="/nonexistent/name-ner"
-    )
-    with pytest.raises(name_ner.NameNerUnavailable):
-        anonymize("我想問一個問題")
-    with pytest.raises(name_ner.NameNerUnavailable):
-        name_ner.check_startup()
-    monkeypatch.setenv("NAME_NER_REQUIRED", "0")
-    monkeypatch.setitem(name_ner._state, "loaded", False)
-    assert anonymize("我想問一個問題").anonymized == "我想問一個問題"
+def test_admin_switch_is_authoritative_and_a_missing_model_falls_back_to_rules(monkeypatch):
+    _reset_ner(monkeypatch, NAME_NER_MODEL_DIR="/nonexistent/name-ner")
+    text = "沈知夏一直傳訊息給我"
+    assert anonymize(text, ner=False).anonymized == text
+    assert anonymize(text, ner=True).anonymized == text  # no weights: rules only, no error
 
 
 def test_checkpoint_reader_refuses_unexpected_globals():
@@ -217,3 +211,39 @@ def test_runtime_config_carries_the_ner_switch():
     )
     with pytest.raises(ValueError, match="boolean"):
         module.resolve_runtime_config(configured, {"enable_name_ner": "yes"})
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_forked_worker_is_not_blocked_by_a_lock_held_at_fork_time(monkeypatch):
+    """Functions Framework forks the worker after import; a held lock must not carry over."""
+    import signal
+    import threading
+    import time
+
+    name_ner = _reset_ner(monkeypatch, NAME_NER_MODEL_DIR="/nonexistent/name-ner")
+    holding = threading.Event()
+    release = threading.Event()
+
+    def hold():
+        with name_ner._lock:
+            holding.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    holding.wait(5)
+    pid = os.fork()
+    if pid == 0:  # child: would block forever on the inherited lock without the fork hook
+        signal.alarm(5)
+        name_ner._load()
+        os._exit(0)
+    deadline = time.monotonic() + 8
+    status = None
+    while time.monotonic() < deadline:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            break
+        time.sleep(0.05)
+    release.set()
+    thread.join()
+    assert status is not None and os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
