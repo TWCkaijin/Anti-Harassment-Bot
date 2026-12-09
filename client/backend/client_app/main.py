@@ -3,7 +3,6 @@
 """
 
 import logging
-import os
 
 from flask import Flask, jsonify
 from flask_cors import CORS
@@ -12,7 +11,6 @@ from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 from client_app.api.chat import chat_bp
 from client_app.api.evaluation import evaluation_blueprint
 from client_app.api.health import health_bp
-from rag_core.core import name_ner
 from rag_core.core.config import get_settings
 from rag_core.core.logger import setup_logging
 from rag_core.core.request_logging import register_error_response_logging
@@ -31,10 +29,6 @@ setup_logging()
 def create_app() -> Flask:
     """Build the public application without registering administrator routes."""
     initialize_firebase()
-    if os.environ.get("K_SERVICE"):
-        # Load the NER weights in the background so turning on the admin setting
-        # (enable_name_ner) does not make the first request wait for the download.
-        name_ner.preload()
 
     # ── Flask 應用程式 ─────────────────────────────────────────────────────────
     app = Flask(__name__)

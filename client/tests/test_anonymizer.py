@@ -211,3 +211,39 @@ def test_runtime_config_carries_the_ner_switch():
     )
     with pytest.raises(ValueError, match="boolean"):
         module.resolve_runtime_config(configured, {"enable_name_ner": "yes"})
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_forked_worker_is_not_blocked_by_a_lock_held_at_fork_time(monkeypatch):
+    """Functions Framework forks the worker after import; a held lock must not carry over."""
+    import signal
+    import threading
+    import time
+
+    name_ner = _reset_ner(monkeypatch, NAME_NER_MODEL_DIR="/nonexistent/name-ner")
+    holding = threading.Event()
+    release = threading.Event()
+
+    def hold():
+        with name_ner._lock:
+            holding.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    holding.wait(5)
+    pid = os.fork()
+    if pid == 0:  # child: would block forever on the inherited lock without the fork hook
+        signal.alarm(5)
+        name_ner._load()
+        os._exit(0)
+    deadline = time.monotonic() + 8
+    status = None
+    while time.monotonic() < deadline:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            break
+        time.sleep(0.05)
+    release.set()
+    thread.join()
+    assert status is not None and os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
