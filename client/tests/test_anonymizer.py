@@ -130,7 +130,7 @@ def test_ordinary_words_that_start_with_a_surname_are_not_names(text):
 def _reset_ner(monkeypatch, **env):
     from rag_core.core import name_ner
 
-    for key in ("NAME_NER_ENABLED", "NAME_NER_REQUIRED", "NAME_NER_MODEL_DIR"):
+    for key in ("NAME_NER_ENABLED", "NAME_NER_MODEL_DIR"):
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -150,17 +150,11 @@ def test_ner_is_off_unless_enabled(monkeypatch):
     assert anonymize("沈知夏一直傳訊息給我").anonymized == "沈知夏一直傳訊息給我"
 
 
-def test_required_ner_fails_closed_when_the_model_is_missing(monkeypatch):
-    name_ner = _reset_ner(
-        monkeypatch, NAME_NER_REQUIRED="1", NAME_NER_MODEL_DIR="/nonexistent/name-ner"
-    )
-    with pytest.raises(name_ner.NameNerUnavailable):
-        anonymize("我想問一個問題")
-    with pytest.raises(name_ner.NameNerUnavailable):
-        name_ner.check_startup()
-    monkeypatch.setenv("NAME_NER_REQUIRED", "0")
-    monkeypatch.setitem(name_ner._state, "loaded", False)
-    assert anonymize("我想問一個問題").anonymized == "我想問一個問題"
+def test_admin_switch_is_authoritative_and_a_missing_model_falls_back_to_rules(monkeypatch):
+    _reset_ner(monkeypatch, NAME_NER_MODEL_DIR="/nonexistent/name-ner")
+    text = "沈知夏一直傳訊息給我"
+    assert anonymize(text, ner=False).anonymized == text
+    assert anonymize(text, ner=True).anonymized == text  # no weights: rules only, no error
 
 
 def test_checkpoint_reader_refuses_unexpected_globals():

@@ -371,7 +371,6 @@ def get_runtime_config(force_refresh: bool = False, *, strict: bool = False) -> 
         safe_fallback = replace(
             fallback,
             enable_anonymization=True,
-            enable_name_ner=True,
             development_mode=False,
             enable_image_upload=False,
             enable_client_privacy_review=True,

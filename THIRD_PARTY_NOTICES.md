@@ -35,7 +35,7 @@ repository does not vendor them.
 | Pinned revision | `bcb519856ca93a666b1e48a9daef3f88c9b572a0` |
 | Author | Mu Yang at [CKIP](https://ckip.iis.sinica.edu.tw), Academia Sinica ([ckip-transformers](https://github.com/ckiplab/ckip-transformers)) |
 | License | GPL-3.0 (model card `license: gpl-3.0`, checked 2026-11-24) |
-| Used by | (1) Admin "本機遮罩驗證" page (`admin/frontend/src/masking-lab/`). (2) The backend name-masking layer (`shared/python/rag_core/core/name_ner.py`), off unless `NAME_NER_ENABLED=1` or `NAME_NER_REQUIRED=1`. |
+| Used by | (1) Admin "本機遮罩驗證" page (`admin/frontend/src/masking-lab/`). (2) The backend name-masking layer (`shared/python/rag_core/core/name_ner.py`), used only when the admin setting `enable_name_ner` is on. |
 
 **Backend use.** `name_ner.py` downloads `pytorch_model.bin`, `config.json` and `vocab.txt` from the
 author's Hugging Face repository at the pinned revision when the service starts, verifies SHA-256,

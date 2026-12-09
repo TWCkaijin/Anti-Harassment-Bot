@@ -32,11 +32,9 @@ def create_app() -> Flask:
     """Build the public application without registering administrator routes."""
     initialize_firebase()
     if os.environ.get("K_SERVICE"):
-        # Deployed runtime: load the NER weights in the background so the admin switch
-        # (enable_name_ner) takes effect without a slow first request. Set NAME_NER_REQUIRED=1
-        # to force NER on and refuse to start without it.
+        # Load the NER weights in the background so turning on the admin setting
+        # (enable_name_ner) does not make the first request wait for the download.
         name_ner.preload()
-    name_ner.check_startup()
 
     # ── Flask 應用程式 ─────────────────────────────────────────────────────────
     app = Flask(__name__)
