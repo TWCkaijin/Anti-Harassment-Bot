@@ -132,8 +132,8 @@ export default function FollowUpPanel({
   if (sent || !hasQuestion) return null;
 
   return (
-    <section aria-labelledby={`${panelId}-heading`} aria-busy={isStreaming} onKeyDown={handlePanelKeyDown} className="my-3 overflow-hidden rounded-2xl border border-primary/15 bg-white/95 shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-primary/10 px-4 py-2">
+    <section aria-labelledby={`${panelId}-heading`} aria-busy={isStreaming} onKeyDown={handlePanelKeyDown} className="my-3 overflow-hidden rounded-2xl border border-primary/15 bg-surface/95 shadow-sm">
+      <div className="flex min-h-11 items-center justify-between gap-3 border-b border-primary/10 px-4 py-1">
         <h2 id={`${panelId}-heading`} className="text-sm font-semibold text-on-surface">{heading}</h2>
         <div className="flex shrink-0 items-center gap-2">
           {groups.length > 1 && <span className="text-xs tabular-nums text-on-surface/50" aria-live="polite">{groupIndex + 1} / {groups.length} 題</span>}
@@ -188,7 +188,7 @@ export default function FollowUpPanel({
                   aria-describedby={`${panelId}-status`}
                   placeholder="也可以用自己的話回答…"
                   rows={1}
-                  className="mt-2 max-h-24 w-full resize-y rounded-lg border border-outline/15 bg-white px-3 py-2 text-sm leading-5 text-on-surface placeholder:text-on-surface/35 focus:border-primary/40 focus:outline-2 focus:outline-primary/15 disabled:cursor-not-allowed"
+                  className="mt-2 max-h-24 w-full resize-y rounded-lg border border-outline/15 bg-surface px-3 py-2 text-sm leading-5 text-on-surface placeholder:text-on-surface/35 focus:border-primary/40 focus:outline-2 focus:outline-primary/15 disabled:cursor-not-allowed"
                 />
               </div>
             </div>
@@ -216,7 +216,7 @@ export default function FollowUpPanel({
             type="button"
             onClick={handleSubmit}
             disabled={!canSubmit}
-            className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-on-primary transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           >
             送出回覆<span aria-hidden="true"><MaterialIcon icon="arrow_upward" size={16} /></span>
           </button>

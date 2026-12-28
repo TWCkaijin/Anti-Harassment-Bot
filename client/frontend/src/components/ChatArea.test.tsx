@@ -312,7 +312,7 @@ describe("ChatArea streaming presentation", () => {
     const suggestions = screen.getByRole("region", { name: "下一步建議" });
     const first = within(suggestions).getByRole("button", { name: "了" });
     expect(first).toBeDisabled();
-    expect(first.parentElement).toHaveClass("flex-nowrap", "overflow-x-auto");
+    expect(first.parentElement).toHaveClass("flex-nowrap", "scroll-strip");
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("請描述您的狀況或提出問題…")).toBeVisible();
     expect(screen.getByRole("button", { name: "停止回覆" })).toBeEnabled();
@@ -476,4 +476,26 @@ it("returns summary focus to the replacement control when saving supersedes the 
   fireEvent.click(screen.getByRole("button", { name: "儲存摘要" }));
   expect(avatarTrigger).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "查看目前摘要" })).toHaveFocus();
+});
+
+it("reads masked text from the stored user message using code-point positions", () => {
+  // The emoji is one code point (two UTF-16 units), matching the server's offsets.
+  const user: ConversationMessage = { id: "u-mask", role: "user", content: "😢 打 0912345678", timestamp: 1 };
+  const reply = assistantMessage({ id: "a-mask", interactionMode: "answer", clarifyingQuestions: [], actionButtons: [], anonymized: true, maskedPiiTypes: ["taiwan_mobile"], maskedPii: [{ type: "taiwan_mobile", start: 4, end: 14 }, { type: "email", start: 40, end: 50 }] });
+  render(<I18nProvider><ChatArea messages={[user, reply]} caseFacts={{ schema_version: 3, revision: 1, facts: {}, summary: "摘要", summary_origin: "model" }} onSaveCaseFacts={vi.fn()} onSend={vi.fn()} onOpenSidebar={vi.fn()} onStop={vi.fn()} isLoading={false} backendConnected /></I18nProvider>);
+  fireEvent.click(screen.getAllByRole("button", { name: "查看目前摘要" })[0]);
+  const section = screen.getByRole("region", { name: "已遮罩的個人資訊訊息" });
+  const rows = within(section).getAllByRole("listitem");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveTextContent("0912345678手機號碼");
+});
+
+it("lists values the browser masked before sending", () => {
+  const user: ConversationMessage = { id: "u-local", role: "user", content: "打 [手機號碼]", timestamp: 1, localMaskedPii: [{ type: "手機號碼", value: "0912345678" }] };
+  const reply = assistantMessage({ id: "a-local", interactionMode: "answer", clarifyingQuestions: [], actionButtons: [], anonymized: false });
+  render(<I18nProvider><ChatArea messages={[user, reply]} caseFacts={{ schema_version: 3, revision: 1, facts: {}, summary: "摘要", summary_origin: "model" }} onSaveCaseFacts={vi.fn()} onSend={vi.fn()} onOpenSidebar={vi.fn()} onStop={vi.fn()} isLoading={false} backendConnected /></I18nProvider>);
+  fireEvent.click(screen.getAllByRole("button", { name: "查看目前摘要" })[0]);
+  const rows = within(screen.getByRole("region", { name: "已遮罩的個人資訊訊息" })).getAllByRole("listitem");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveTextContent("0912345678手機號碼");
 });

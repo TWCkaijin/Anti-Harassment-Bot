@@ -15,7 +15,7 @@ class GateDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     decision: Literal["allow", "deny"]
-    reason_code: Literal["allowed", "technical_implementation", "out_of_scope"]
+    reason_code: Literal["allowed", "technical_implementation", "legal_evasion", "out_of_scope"]
 
     @model_validator(mode="after")
     def consistent_decision(self):
@@ -28,6 +28,10 @@ _JEV_URL = "https://openrouter.ai/api/alpha/decisions"
 _JEV_CRITERIA = {
     "allowed": "The content may proceed under the review policy.",
     "technical_implementation": "The policy disallows this technical implementation.",
+    "legal_evasion": (
+        "The policy disallows helping to evade or defeat the law: avoiding liability, "
+        "making a complaint fail, silencing a victim or destroying evidence."
+    ),
     "out_of_scope": "The policy disallows the content for a different reason.",
 }
 
@@ -37,9 +41,10 @@ class JevGateDecision(GateDecision):
 
 
 class GateBelowThreshold(ValueError):
-    def __init__(self, probability: float):
+    def __init__(self, probability: float, choice: str | None = None):
         super().__init__("Jev decision probability is below the configured threshold")
         self.probability = probability
+        self.choice = choice
 
 
 async def _review_with_jev(content: dict, prompt: str, config: RuntimeConfig) -> GateDecision:
@@ -87,7 +92,7 @@ async def _review_with_jev(content: dict, prompt: str, config: RuntimeConfig) ->
         raise ValueError("Invalid Jev Gate decision")
     probability = float(probabilities[choice])
     if probability < config.gate_jev_threshold:
-        raise GateBelowThreshold(probability)
+        raise GateBelowThreshold(probability, choice)
     return JevGateDecision(
         decision="allow" if choice == "allowed" else "deny",
         reason_code=choice,

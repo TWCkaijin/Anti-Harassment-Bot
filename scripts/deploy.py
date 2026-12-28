@@ -151,6 +151,10 @@ def environment_values(project, environment, service, worker_url="", app_check_e
         )
     else:
         values["CHAT_APP_CHECK_ENABLED"] = "true" if app_check_setting == "true" else "false"
+        digest = os.getenv("EVALUATION_API_KEY_SHA256", "").strip()
+        if digest and not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("EVALUATION_API_KEY_SHA256 must be a lowercase SHA-256 hex digest")
+        values["EVALUATION_API_KEY_SHA256"] = digest
     return values
 
 

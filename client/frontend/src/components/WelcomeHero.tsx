@@ -91,14 +91,14 @@ export default function WelcomeHero({ onSuggest, disabled = false, allowImageUpl
         <div className="w-full relative mt-4">
           {attachment && <div className="relative mb-3 inline-block">
             <img src={attachment.dataUrl} alt={t.imagePreview} className="h-20 max-w-full rounded-xl border border-primary/20 object-contain" />
-            <button type="button" aria-label={t.removeImage} onClick={() => removeImage()} disabled={disabled || sendPending} className="absolute -right-2 -top-2 flex h-8 w-8 items-center justify-center rounded-full border border-primary/20 bg-white text-on-surface shadow-sm disabled:opacity-40">
+            <button type="button" aria-label={t.removeImage} onClick={() => removeImage()} disabled={disabled || sendPending} className="absolute -right-2 -top-2 flex h-8 w-8 items-center justify-center rounded-full border border-primary/20 bg-surface text-on-surface shadow-sm disabled:opacity-40">
               <MaterialIcon icon="close" size={16} />
             </button>
           </div>}
           {imageError && <p role="alert" className="mb-3 text-xs leading-relaxed text-error">{imageError}</p>}
           <div
             onClick={() => textareaRef.current?.focus()}
-            className="relative bg-white border border-primary/30 rounded-3xl shadow-lg flex items-end px-4 lg:px-6 py-2 transition-shadow focus-within:shadow-float focus-within:border-primary/50 text-left cursor-text"
+            className="relative bg-surface border border-primary/30 rounded-3xl shadow-lg flex items-end px-4 lg:px-6 py-2 transition-shadow focus-within:shadow-float focus-within:border-primary/50 text-left cursor-text"
           >
             {allowImageUpload && <>
               <button type="button" aria-label={t.addImage} disabled={disabled || sendPending || isReading} onClick={event => { event.stopPropagation(); fileInputRef.current?.click(); }} className="mb-0.5 shrink-0 p-2 text-on-surface/50 transition-colors hover:text-primary disabled:cursor-not-allowed disabled:opacity-40">
@@ -129,7 +129,7 @@ export default function WelcomeHero({ onSuggest, disabled = false, allowImageUpl
               disabled={!canSend}
               aria-label={t.sendMessage}
               className={`
-                w-10 h-10 lg:w-12 lg:h-12 rounded-full flex items-center justify-center text-white transition-all group shrink-0 mb-0.5 cursor-pointer
+                w-10 h-10 lg:w-12 lg:h-12 rounded-full flex items-center justify-center text-on-primary transition-all group shrink-0 mb-0.5 cursor-pointer
                 ${
                   canSend
                     ? "bg-primary hover:bg-primary/90 shadow-md"

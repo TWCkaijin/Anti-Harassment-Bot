@@ -187,4 +187,13 @@ describe("explicit recovery of oversized legacy summaries", () => {
     expect(write).not.toHaveBeenCalled();
     expect(localStorage.getItem(STORAGE_KEY)).toBe(newer);
   });
+
+  it("sends the interface language so the reply follows it", async () => {
+    vi.mocked(checkHealth).mockResolvedValue(health);
+    vi.mocked(sendChat).mockResolvedValue(response(0));
+    const { result } = renderHook(() => useConversation("v4-language", false, "en"));
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await result.current.sendMessage("Synthetic question"); });
+    expect(vi.mocked(sendChat).mock.calls.at(-1)?.[0]).toMatchObject({ response_language: "en" });
+  });
 });

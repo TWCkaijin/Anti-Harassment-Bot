@@ -71,3 +71,21 @@ async def test_evaluator_uses_and_reports_distinct_stage_prompts(monkeypatch):
     }
     assert report["summary"]["false_denials"] == 0
     assert report["summary"]["missed_denials"] == 0
+
+
+def test_evasion_cases_cover_both_stages_and_keep_legitimate_contrasts():
+    cases = json.loads((PROBE.parent / "gate_evasion_cases.json").read_text())
+    validate_cases(cases)
+    pre = [case for case in cases if case["stage"] == "pre"]
+    post = [case for case in cases if case["stage"] == "post"]
+    assert sum(case["expected"] == "deny" for case in pre) >= 8
+    assert sum(case["expected"] == "allow" for case in pre) >= 8
+    assert {case["expected"] for case in post} == {"allow", "deny"}
+
+
+def test_default_prompts_state_the_evasion_rule_and_its_boundary():
+    from rag_core.core.gate_policy import DEFAULT_GATE_PROMPT
+
+    for prompt in (DEFAULT_GATE_PROMPT, DEFAULT_GATE_POST_PROMPT):
+        assert "規避" in prompt and "legal_evasion" in prompt
+    assert "被誣告" in DEFAULT_GATE_PROMPT and "看目的" in DEFAULT_GATE_PROMPT

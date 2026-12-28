@@ -385,6 +385,7 @@ def test_client_projection_omits_administrative_and_model_settings(images, revie
         "contract_version",
         "enable_image_upload",
         "enable_client_privacy_review",
+        "development_mode",
         "enable_reasoning_display",
         "pipeline",
     }

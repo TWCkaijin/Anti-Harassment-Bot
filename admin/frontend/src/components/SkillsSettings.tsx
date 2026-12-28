@@ -30,7 +30,7 @@ export default function SkillsSettings({
           </button>
         </div>
         <p className="mb-3 text-xs leading-5 text-on-surface/55">只作用於目前環境。</p>
-        <div className="flex gap-1 overflow-x-auto md:block md:space-y-1">
+        <div className="scroll-strip flex gap-1 md:block md:space-y-1">
           {skills.map((skill) => (
             <button
               key={skill.id}

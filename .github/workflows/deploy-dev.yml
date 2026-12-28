@@ -150,6 +150,7 @@ jobs:
         env:
           FIREBASE_SKIP_INFORMATIONAL_IAM: '1'
           CHAT_APP_CHECK_ENABLED: ${{ vars.CLIENT_CHAT_APP_CHECK_ENABLED_DEV }}
+          EVALUATION_API_KEY_SHA256: ${{ vars.CLIENT_EVALUATION_KEY_SHA256_DEV }}
         run: uv run python scripts/deploy.py --environment preview --service client --backend-only --output build/deployment-client-backend.json
       - name: Deploy Client frontend
         if: steps.scope.outputs.client_frontend == 'true'

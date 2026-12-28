@@ -2,7 +2,7 @@
 import type { SummaryUpdate, CaseContext, Clarification, ClarificationAnswer } from "./caseFacts";
 import type { AnalysisEntry } from "./analysis";
 import type { ClientSettings, PipelineSettings } from "./pipeline";
-import { CHAT_CONTRACT_VERSION } from "./chatContract";
+import { CHAT_CONTRACT_VERSION, type ResponseLanguage } from "./chatContract";
 
 // ── 型別定義 ──────────────────────────────────────────────────────────────
 
@@ -23,7 +23,11 @@ export interface ChatRequest {
   case_context?: CaseContext;
   clarification_answer?: ClarificationAnswer;
   regenerate_from_summary?: boolean;
+  /** Language the model should reply in; follows the interface language. */
+  response_language?: ResponseLanguage;
 }
+
+export { RESPONSE_LANGUAGES, type ResponseLanguage } from "./chatContract";
 
 export type RagSourceType = "law" | "judgment" | "remedy" | "unknown";
 
@@ -64,10 +68,32 @@ export interface DebugToolCall {
   result_count: number;
 }
 
+/** Developer-mode only: one Gate review (categories and numbers, never message text). */
+export interface DebugGateReview {
+  stage: "pre" | "post";
+  decision?: string;
+  reason_code?: string;
+  leaning?: string;
+  probability?: number;
+  threshold?: number;
+  failure_type?: string;
+  model?: string;
+  duration_ms?: number;
+  local_replacement_reason?: string;
+}
+
+export interface SkillUsed { id: string; name: string }
+
+export interface MaskedPiiSpan { type: string; start: number; end: number }
+
 export interface ChatResponse {
   reply: string;
   session_id: string;
   anonymized: boolean;
+  /** Kinds of identifiers the backend masked this turn (never the values). */
+  masked_pii_types?: string[];
+  /** Where this turn's message was masked (Unicode code-point offsets); never the values. */
+  masked_pii?: MaskedPiiSpan[];
   rag_used: RagInfo;
   emotion?: string;
   emotion_color?: string;
@@ -76,6 +102,9 @@ export interface ChatResponse {
   interaction_mode: "answer" | "clarify";
   clarifying_questions: string[];
   debug_tool_calls?: DebugToolCall[];
+  debug_gate_reviews?: DebugGateReview[];
+  /** Skills (scenario scripts) that shaped this reply. */
+  skills_used?: SkillUsed[];
   contract_version?: typeof CHAT_CONTRACT_VERSION;
   context_revision?: number;
   summary_update?: SummaryUpdate | null;
@@ -176,6 +205,7 @@ export interface RuntimeConfig {
   rag_retrieval_top_k: number;
   rag_distance_threshold: number | null;
   enable_anonymization: boolean;
+  enable_name_ner?: boolean;
   temperature: number;
   top_p: number;
   max_tokens: number;
@@ -219,6 +249,7 @@ export type RuntimeConfigUpdate = Partial<
     | "rag_retrieval_top_k"
     | "rag_distance_threshold"
     | "enable_anonymization"
+    | "enable_name_ner"
     | "temperature"
     | "top_p"
     | "max_tokens"

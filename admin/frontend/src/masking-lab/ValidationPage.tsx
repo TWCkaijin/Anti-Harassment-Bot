@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ENTITY_TYPES, TINY_REVISION } from "./config";
 import { BrowserMaskingRuntime } from "./runtime";
 import { createReport, evaluateSplit, type CaseResult, type EvaluationReport, type Split } from "./benchmark";
 import type { LoadMetrics } from "./types";
-import { MaskingError } from "./extraction";
+import { MaskingError, previewMask } from "./extraction";
+import type { Detection } from "./types";
+import { MaterialIcon } from "@rag/shared/chat-ui";
 import { runBasicChecks, type BasicCheckReport } from "./selfCheck";
 import { downloadBlob } from "@rag/shared/browser";
 
@@ -27,6 +29,8 @@ export default function ValidationPage({ active = true }: { active?: boolean }) 
   const [basicCheck, setBasicCheck] = useState<BasicCheckReport | null>(null);
   const [wasActive, setWasActive] = useState(active);
   const [failure, setFailure] = useState<string | null>(null);
+  const [manualText, setManualText] = useState("");
+  const [manualResult, setManualResult] = useState<{ source: string; detection: Detection; masked: string } | { source: string; error: string } | null>(null);
   if (wasActive !== active) {
     setWasActive(active);
     if (!active) { setBusy(false); setReady(false); setStatus("已停止；需重新載入模型"); }
@@ -99,6 +103,18 @@ export default function ValidationPage({ active = true }: { active?: boolean }) 
   const cancel = () => {
     generation.current++; controller.current?.abort(); runtime.current?.dispose(); runtime.current = null; setBusy(false); setReady(false); setStatus("已停止；需重新載入模型");
   };
+  const detectOnce = async () => {
+    const source = manualText.trim();
+    if (!active || !runtime.current || !ready || busy || !source) return;
+    const current = generation.current;
+    setBusy(true);
+    try {
+      const detection = await runtime.current.detect(source);
+      if (current === generation.current) setManualResult({ source, detection, masked: previewMask(source, detection.spans) });
+    } catch (error) {
+      if (current === generation.current) setManualResult({ source, error: error instanceof MaskingError ? error.code : "model_execution_failed" });
+    } finally { if (current === generation.current) setBusy(false); }
+  };
   const download = () => {
     downloadBlob(JSON.stringify(report, null, 2), "browser-masking-validation-rules-tiny.json", "application/json");
   };
@@ -107,7 +123,8 @@ export default function ValidationPage({ active = true }: { active?: boolean }) 
       <h3 className="text-xl font-bold">瀏覽器自動遮罩驗證</h3>
       <p className="max-w-3xl leading-relaxed">只處理 120 則內建合成案例，不連接聊天 API。先驗證辨識品質與速度，通過後才整合正式對話。原始文字與辨識結果留在此裝置。</p>
     </header>
-    <section className="space-y-4 rounded-2xl border border-outline/20 p-5" aria-label="執行控制">
+    <Panel title="執行控制" summary={ready ? "模型已就緒" : status} defaultOpen>
+    <section className="space-y-4" aria-label="執行控制">
       <div className="space-y-2">
         <p className="text-sm font-semibold">規則 + Tiny NER（CPU）</p>
         <p className="text-sm text-on-surface/75">規則先找地址、聯絡資訊與識別號，Tiny NER 再補人名及單位。</p>
@@ -127,8 +144,24 @@ export default function ValidationPage({ active = true }: { active?: boolean }) 
       {busy && !ready && <progress aria-label="模型載入進度" max={1} value={progress} className="w-full" />}
       {failure && <p role="alert" className="text-error">驗證未完成：{failure}。{failure === "tiny_assets_missing" ? "此環境尚未準備 Tiny NER 模型檔。" : failure === "basic_extraction_failed" ? "基本案例中沒有命中任何預期片段。" : "請查看基本辨識輸出，或重新載入後再試。"}</p>}
     </section>
-    {basicCheck && <section aria-label="基本辨識檢查" className="space-y-3 rounded-2xl border border-outline/20 p-5">
-      <h2 className="text-lg font-bold">基本辨識檢查</h2>
+    </Panel>
+    <Panel title="單次輸入測試" summary={ready ? "輸入一段文字，立即查看辨識與遮罩" : "需先載入 Tiny NER"} defaultOpen>
+      <section aria-label="單次輸入測試" className="space-y-3">
+        <label className="block text-sm font-medium" htmlFor="masking-manual-input">測試文字</label>
+        <textarea id="masking-manual-input" value={manualText} onChange={event => setManualText(event.target.value)} rows={4} maxLength={2000}
+          placeholder="請只輸入合成或虛構內容，例如：我是王小明，電話 0912345678。" className="input w-full resize-y leading-6" />
+        <p className="text-xs text-on-surface/60">文字只在此裝置的瀏覽器內辨識，不會送出。</p>
+        <button type="button" className="min-h-11 rounded-xl bg-primary px-4 text-white disabled:opacity-40" disabled={!active || busy || !ready || !manualText.trim()} onClick={() => void detectOnce()}>辨識這段文字</button>
+        {manualResult && <div aria-live="polite" className="space-y-2 rounded-xl bg-surface-container-low p-4 text-sm">
+          {"error" in manualResult ? <p role="alert" className="text-error">辨識失敗：{manualResult.error}</p> : <>
+            <p>辨識結果：{manualResult.detection.entities.length ? manualResult.detection.entities.map(entity => `${entity.text}（${typeNames[entity.type as keyof typeof typeNames] ?? entity.type}）`).join("、") : "沒有偵測到個資"}</p>
+            <p className="whitespace-pre-wrap break-words">遮罩結果：{manualResult.masked}</p>
+            <p className="text-xs text-on-surface/60">耗時 {seconds(manualResult.detection.elapsedMs)}</p>
+          </>}
+        </div>}
+      </section>
+    </Panel>
+    {basicCheck && <Panel title="基本辨識檢查" summary={`命中 ${basicCheck.matched} / ${basicCheck.expected}`}><section aria-label="基本辨識檢查" className="space-y-3">
       <p className="font-medium">{basicCheck.passed ? "已確認模型能辨識個資" : "尚未確認基本辨識能力"}：命中 {basicCheck.matched} / {basicCheck.expected}，額外片段 {basicCheck.unexpected}。</p>
       <p className="text-xs text-on-surface/65">這 3 則獨立合成案例只確認辨識流程可運作，不計入下方品質分數，也不代表通過完整驗收。</p>
       {basicCheck.cases.map(item => <div key={item.id} className="space-y-1 border-t border-outline/15 pt-3 text-sm">
@@ -138,14 +171,16 @@ export default function ValidationPage({ active = true }: { active?: boolean }) 
         <p className="break-words">遮罩結果：{item.masked ?? `檢查失敗：${item.error}`}</p>
 
       </div>)}
-    </section>}
+    </section></Panel>}
+    <Panel title="模型載入量測" summary={coldLoad ? `首次 ${seconds(coldLoad.elapsedMs)}` : "尚未量測"}>
     <section className="grid gap-3 sm:grid-cols-3" aria-label="模型載入量測">
       <Metric label="首次載入" value={seconds(coldLoad?.elapsedMs)} />
       <Metric label="首次 fetch 內容量" value={coldLoad ? `${(coldLoad.fetchedBytes / 1024 / 1024).toFixed(1)} MiB` : "尚未量測"} />
       <Metric label="快取載入" value={seconds(cachedLoad?.elapsedMs)} />
     </section>
-    <section className="overflow-x-auto rounded-2xl border border-outline/20 p-5">
-      <h2 className="mb-4 text-lg font-bold">品質與延遲</h2>
+    </Panel>
+    <Panel title="品質與延遲" summary={`已完成 ${cases.length} / 120 則`}>
+    <section className="overflow-x-auto">
       <table className="w-full text-left text-sm"><thead><tr>{["資料集", "完成", "有效輸出", "精確率", "召回率", "P95（200–500 字）"].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
         <tbody>{([['development', '開發集'], ['holdout', '保留驗證集'], ['all', '全部']] as const).map(([key, label]) => {
           const score = report.scores[key];
@@ -154,8 +189,9 @@ export default function ValidationPage({ active = true }: { active?: boolean }) 
       <p className="mt-4 font-medium" data-testid="gate-status">{report.gatePassed ? "固定合成案例門檻通過；仍待獨立人工標注保留集" : cases.length === 120 ? "固定合成案例未通過：暫不替換正式流程" : "尚未完成全部驗證"}</p>
       <p className="mt-2 text-xs leading-relaxed text-on-surface/65">目標：兩組資料集各自整體及每類型精確率／召回率 ≥ 95%，有效輸出 100%，暖機後 P95 ≤ 5 秒。完整片段比對，部分遮罩同時計為漏遮與誤遮；合成資料成績不代表真實情境保證。</p>
     </section>
-    <section className="overflow-x-auto rounded-2xl border border-outline/20 p-5" aria-label="各類型辨識結果">
-      <h2 className="mb-2 text-lg font-bold">各類型辨識結果</h2>
+    </Panel>
+    <Panel title="各類型辨識結果" summary="依人物、單位、地址等類型">
+    <section className="overflow-x-auto" aria-label="各類型辨識結果">
       <p className="mb-4 text-xs leading-relaxed text-on-surface/65">姓名與單位分開列示。片段正確但類型錯誤，會在原類型計為漏判、預測類型計為誤判。40 則保留集仍是合成案例；獨立人工標注集尚待建立。</p>
       <table className="w-full min-w-[38rem] text-left text-sm"><thead><tr>{["資料集", "類型", "預期", "辨識", "精確率", "召回率", "F1", "漏判", "誤判"].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
         <tbody>{([['development', '開發集'], ['holdout', '保留驗證集'], ['all', '全部']] as const).flatMap(([split, label]) => ENTITY_TYPES.map(type => {
@@ -163,7 +199,9 @@ export default function ValidationPage({ active = true }: { active?: boolean }) 
           return <tr key={`${split}-${type}`}><td className="p-2">{label}</td><td className="p-2 font-medium">{typeNames[type]}</td><td className="p-2">{score.expected}</td><td className="p-2">{score.detected}</td><td className="p-2">{score.precision === null ? '—' : percent(score.precision)}</td><td className="p-2">{score.recall === null ? '—' : percent(score.recall)}</td><td className="p-2">{score.f1 === null ? '—' : percent(score.f1)}</td><td className="p-2">{score.falseNegative}</td><td className="p-2">{score.falsePositive}</td></tr>;
         }))}</tbody></table>
     </section>
-    <section className="space-y-3"><h2 className="text-lg font-bold">案例結果</h2>
+    </Panel>
+    <Panel title="案例結果" summary={cases.length ? `${cases.length} 則` : "尚無結果"}>
+    <section className="space-y-3" aria-label="案例結果">
       {cases.length === 0 && <p className="text-sm text-on-surface/65">完成辨識後，這裡會顯示原文、預期片段與實際遮罩。</p>}
       {cases.map(item => <details key={item.id} className="rounded-xl border border-outline/20 p-4">
         <summary className="cursor-pointer font-medium">{item.id} · {seconds(item.elapsedMs)} · {item.error ? item.error : item.missing.length || item.unexpected.length ? `漏遮 ${item.missing.length}／誤遮 ${item.unexpected.length}` : "片段符合"}</summary>
@@ -174,7 +212,19 @@ export default function ValidationPage({ active = true }: { active?: boolean }) 
         <p className="mt-3 whitespace-pre-wrap rounded-lg bg-surface-container-low p-3 text-sm leading-relaxed">{item.masked ?? "檢查失敗；不產生可送出的內容。"}</p>
       </details>)}
     </section>
+    </Panel>
   </section>;
+}
+/** A section that can be collapsed; its heading row stays visible with a one-line status. */
+function Panel({ title, summary, defaultOpen = false, children }: { title: string; summary?: string; defaultOpen?: boolean; children: ReactNode }) {
+  return <details open={defaultOpen} className="group rounded-2xl border border-outline/20 bg-white">
+    <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-2xl px-5 py-3 hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+      <span aria-hidden="true" className="text-on-surface/60 transition-transform group-open:rotate-90"><MaterialIcon icon="chevron_right" size={20} /></span>
+      <h2 className="text-lg font-bold">{title}</h2>
+      {summary && <span className="ml-auto truncate text-xs text-on-surface/60">{summary}</span>}
+    </summary>
+    <div className="border-t border-outline/10 px-5 pb-5 pt-4">{children}</div>
+  </details>;
 }
 function Metric({ label, value }: { label: string; value: string }) {
   return <div className="rounded-xl bg-surface-container-low p-4"><p className="text-xs text-on-surface/65">{label}</p><p className="mt-2 text-lg font-semibold">{value}</p></div>;

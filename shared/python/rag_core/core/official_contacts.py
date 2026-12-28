@@ -90,7 +90,7 @@ def _contact_only_request(text: str) -> bool:
 
 
 def official_contact_reply(
-    message: str, history: list[dict] | None
+    message: str, history: list[dict] | None, language: str = "zh-TW"
 ) -> tuple[str, list[dict]] | None:
     """Resolve direct requests and phone corrections without using user-supplied digits."""
     message = unicodedata.normalize("NFKC", message)
@@ -138,18 +138,40 @@ def official_contact_reply(
         return None
 
     contacts = entries[:2]
-    lines = [f"依官方公布的聯絡資料（核對日期：{contacts[0].checked_at}）："]
+    en = language == "en"
+    lines = [
+        f"From the officially published contact details (checked {contacts[0].checked_at}):"
+        if en
+        else f"依官方公布的聯絡資料（核對日期：{contacts[0].checked_at}）："
+    ]
     actions = []
     if is_correction:
-        lines.insert(0, "您提供的更正未經核對，請以下列官方資料為準。")
+        lines.insert(
+            0,
+            "The correction you gave has not been verified; please rely on the official details below."
+            if en
+            else "您提供的更正未經核對，請以下列官方資料為準。",
+        )
     for entry in contacts:
-        extension = f" 轉 {entry.extension}" if entry.extension else ""
-        lines.append(f"- {entry.label}：{entry.phone}{extension}")
+        extension = (
+            (f" ext. {entry.extension}" if en else f" 轉 {entry.extension}")
+            if entry.extension
+            else ""
+        )
+        lines.append(f"- {entry.label}{': ' if en else '：'}{entry.phone}{extension}")
         actions.append(
-            {"action": "tel", "phone_number": entry.phone, "label": f"撥打{entry.label}"}
+            {
+                "action": "tel",
+                "phone_number": entry.phone,
+                "label": f"Call {entry.label}" if en else f"撥打{entry.label}",
+            }
         )
     if len({entry.source_url for entry in contacts}) == 1:
         actions.append(
-            {"action": "url", "url": contacts[0].source_url, "label": "查看官方聯絡資訊"}
+            {
+                "action": "url",
+                "url": contacts[0].source_url,
+                "label": "View official contact details" if en else "查看官方聯絡資訊",
+            }
         )
     return "\n".join(lines), actions

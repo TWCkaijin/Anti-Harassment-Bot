@@ -9,6 +9,7 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
 
 from client_app.api.chat import chat_bp
+from client_app.api.evaluation import evaluation_blueprint
 from client_app.api.health import health_bp
 from rag_core.core.config import get_settings
 from rag_core.core.logger import setup_logging
@@ -73,6 +74,13 @@ def create_app() -> Flask:
     # 支援 /v1 (直接呼叫 Cloud Function 且無 rewrite 時備用)
     app.register_blueprint(health_bp, url_prefix="/v1/health", name="health_v1")
     app.register_blueprint(chat_bp, url_prefix="/v1/chat", name="chat_v1")
+    evaluation_bp = evaluation_blueprint(
+        settings.evaluation_api_key_sha256,
+        settings.chat_rate_limit_requests,
+        settings.chat_rate_limit_window_seconds,
+    )
+    app.register_blueprint(evaluation_bp, url_prefix="/api/v1/eval")
+    app.register_blueprint(evaluation_bp, url_prefix="/v1/eval", name="evaluation_v1")
 
     @app.errorhandler(HTTPException)
     def handle_http_error(error: HTTPException):

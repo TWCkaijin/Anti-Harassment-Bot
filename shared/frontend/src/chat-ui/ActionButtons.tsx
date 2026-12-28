@@ -7,7 +7,7 @@ interface ActionButtonsProps {
   actions: ActionButton[];
 }
 
-const buttonClassName = "inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl border border-orange-700 bg-orange-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:border-orange-800 hover:bg-orange-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+const buttonClassName = "inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl border border-primary bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 
 /** Trusted resource actions sit in a visible row beside the reply's source information. */
 export default function ActionButtons({ actions }: ActionButtonsProps) {

@@ -89,12 +89,12 @@ def test_mismatch_fails_before_any_model_or_rag_call(setup):
 
 def test_matching_contract_runs_with_diagnostics_and_frozen_catalog(setup, monkeypatch):
     config, agent = setup
-    match = Mock(return_value=())
-    monkeypatch.setattr(v4, "get_matching_scenario_scripts", match)
+    match = Mock(return_value=((), ()))
+    monkeypatch.setattr(v4, "select_skills_for_prompt", match)
     result = run_diagnostic(request_body(v4.chat_test_contract_sha256(config)))
     assert result.status_code == 200
     assert len(agent.client.chat.completions.calls) == 1
-    assert match.call_args.kwargs["catalog"] == ()
+    assert match.call_args.args[0] == ()
     assert result.json["diagnostics"]["chat_test_contract_sha256"] == v4.chat_test_contract_sha256(
         config
     )

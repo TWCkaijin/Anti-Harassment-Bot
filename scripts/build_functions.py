@@ -93,14 +93,14 @@ import main
 app = main.app if service == 'client' else main.get_app()
 routes = {rule.rule for rule in app.url_map.iter_rules()}
 if service == 'client':
-    assert '/api/v1/chat/' in routes
+    assert {'/api/v1/chat/', '/api/v1/eval/chat', '/v1/eval/chat'} <= routes
     assert not any('/admin' in rule for rule in routes)
     assert importlib.util.find_spec('admin_app') is None
     assert importlib.util.find_spec('argon2') is None
     assert importlib.util.find_spec('openpyxl') is None
 else:
     assert '/api/v1/admin/auth/login' in routes
-    assert not any('/v1/chat' in rule for rule in routes)
+    assert not any('/v1/chat' in rule or '/v1/eval' in rule for rule in routes)
     assert importlib.util.find_spec('client_app') is None
 assert app.test_client().get('/api/v1/admin/config').status_code == (404 if service == 'client' else 401)
 print(service + ': isolated import and route boundary passed')

@@ -37,15 +37,15 @@ export default function NextStepSuggestions({ suggestions, isLoading, onSend }: 
   if (visibleSuggestions.length === 0) return null;
 
   return (
-    <section aria-label="下一步建議" className="mb-2 min-w-0">
-      <div className="flex flex-nowrap gap-2 overflow-x-auto overscroll-x-contain py-1">
+    <section aria-label="下一步建議" data-composer-hit className="mb-2 min-w-0">
+      <div className="scroll-strip flex flex-nowrap gap-2 py-1">
         {visibleSuggestions.map((suggestion, index) => (
           <button
             key={`${index}-${suggestion.value}`}
             type="button"
             onClick={() => chooseSuggestion(suggestion.value)}
             disabled={isLoading || sent}
-            className="shrink-0 whitespace-nowrap rounded-full border border-primary/20 bg-white px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
+            className="shrink-0 whitespace-nowrap rounded-full border border-primary/20 bg-surface px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
           >
             {suggestion.label}
           </button>

@@ -518,3 +518,88 @@ def test_manual_units_limits_and_empty_candidates(signed_in, corpus):
         ).status_code
         == 403
     )
+
+
+def test_single_query_preview_ranks_without_storing(signed_in, corpus, monkeypatch):
+    client, headers = signed_in
+    docs = [service.document("law", str(i)) for i in (1, 4, 2)]
+    retrieval = AsyncMock(
+        return_value={"documents": docs, "retrieval_ms": 5, "observed_at": "synthetic"}
+    )
+    monkeypatch.setattr(service, "retrieve", retrieval)
+
+    async def provider(query, candidates, config):
+        return rerank.RankedDocuments(
+            [candidates[2], candidates[0], candidates[1]],
+            {rerank._key(d): i for i, d in enumerate(candidates)},
+        ), "synthetic-model"
+
+    monkeypatch.setattr(rerank, "_request", AsyncMock(side_effect=provider))
+    before = len(list(corpus.collection(service.RUNS).stream()))
+    payload = {
+        "query": "合成查詢",
+        "data_types": ["law"],
+        "settings": {"model": "synthetic", "candidate_k": 3, "top_k": 2},
+        "external_confirmed": True,
+    }
+    assert client.post(ROOT + "/preview", json=payload).status_code == 403  # CSRF required
+    response = client.post(ROOT + "/preview", json=payload, headers=headers)
+    assert response.status_code == 200, response.json
+    result = response.json
+    assert [d["doc_id"] for d in result["candidates"]] == ["1", "4", "2"]
+    assert result["model_order"][0].endswith("/2")
+    assert len(result["final_order"]) == 2
+    assert len(list(corpus.collection(service.RUNS).stream())) == before
+    missing_confirm = {k: v for k, v in payload.items() if k != "external_confirmed"}
+    assert client.post(ROOT + "/preview", json=missing_confirm, headers=headers).status_code == 422
+
+
+def test_legacy_chunks_resolve_to_their_reviewed_catalog_source(corpus):
+    for doc_id, index, source_file in (
+        ("j1", 0, "data/judgments/合成判決甲.md"),
+        ("j2", 1, "data/judgments/合成判決甲.md"),
+        ("j3", 0, "data/judgments/未編目判決.md"),
+        ("j4", 0, "data/judgments/已刪除判決.md"),
+    ):
+        corpus.collection("judgments").document(doc_id).set(
+            {
+                "content": f"合成判決片段 {doc_id}",
+                "metadata": {"source_file": source_file, "chunk_index": index, "chunk_count": 2},
+            }
+        )
+    sources = corpus.collection("corpus_sources")
+    sources.document("legacy_aaa").set(
+        {
+            "kind": "judgment",
+            "status": "active",
+            "legacy": True,
+            "legacy_source_file": "data/judgments/合成判決甲.md",
+        }
+    )
+    sources.document("legacy_bbb").set(
+        {
+            "kind": "judgment",
+            "status": "deleted",
+            "legacy": True,
+            "legacy_source_file": "data/judgments/已刪除判決.md",
+        }
+    )
+    # The same path under another kind must not be borrowed.
+    sources.document("legacy_ccc").set(
+        {
+            "kind": "remedy",
+            "status": "active",
+            "legacy": True,
+            "legacy_source_file": "data/judgments/未編目判決.md",
+        }
+    )
+
+    first, second = service.document("judgment", "j1"), service.document("judgment", "j2")
+    assert first["unit_id"] == second["unit_id"] == "judgment:legacy_aaa"
+    # Identity is unchanged, so annotations saved before this lookup stay current.
+    assert first["source_id"] is None
+    assert service.document("judgment", "j3")["unit_id"] is None
+    assert service.document("judgment", "j4")["unit_id"] is None
+    manual = service.document("judgment", "j1", manual_unit_id="甲案")
+    assert manual["unit_id"] == "manual:judgment:甲案"
+    assert manual["evidence_sha256"] == first["evidence_sha256"]

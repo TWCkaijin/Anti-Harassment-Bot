@@ -29,6 +29,7 @@ export function configToUpdate(config: RuntimeConfig): RuntimeConfigUpdate & { r
     rag_retrieval_top_k: config.rag_retrieval_top_k,
     rag_distance_threshold: config.rag_distance_threshold,
     enable_anonymization: config.enable_anonymization,
+    enable_name_ner: config.enable_name_ner ?? false,
     temperature: config.temperature,
     top_p: config.top_p,
     max_tokens: config.max_tokens,

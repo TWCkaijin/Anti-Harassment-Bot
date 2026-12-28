@@ -1,7 +1,7 @@
 import { hasAnalyticsConsent, isAnalyticsConfigured, setAnalyticsConsent } from "../services/analytics";
 /**
  * SettingsPanel — 設定面板（側拉抽屜）
- * 語言切換、色彩組合（暫時佔位）、本地紀錄管理、匯出對話。
+ * 語言切換、字體大小、色彩組合、本地紀錄管理、匯出對話。
  */
 import { useState } from "react";
 import { MaterialIcon } from "@rag/shared/chat-ui";
@@ -9,6 +9,7 @@ import { useI18n, type Locale } from "@rag/shared/chat-ui";
 import type { ConversationSession } from "../hooks/useConversation";
 import { formatConversationText } from "../services/conversationExport";
 import { TEXT_SIZES, type TextSize } from "../hooks/useTextSizePreference";
+import { THEMES, type Theme } from "../hooks/useThemePreference";
 import { downloadBlob } from "@rag/shared/browser";
 
 interface SettingsPanelProps {
@@ -20,6 +21,9 @@ interface SettingsPanelProps {
   textSize?: TextSize;
   onTextSizeChange?: (size: TextSize) => void;
   textSizeSaveFailed?: boolean;
+  theme?: Theme;
+  onThemeChange?: (theme: Theme) => void;
+  themeSaveFailed?: boolean;
   showEmotions?: boolean;
   onShowEmotionsChange?: (value: boolean) => void;
   preferenceSaveFailed?: boolean;
@@ -35,6 +39,7 @@ export default function SettingsPanel({
   onClearAll,
   storageChanged = false,
   textSize = "medium", onTextSizeChange, textSizeSaveFailed = false,
+  theme = "warm", onThemeChange, themeSaveFailed = false,
   showEmotions = false, onShowEmotionsChange, preferenceSaveFailed = false,
   confirmPrivacyBeforeSending = false, onConfirmPrivacyChange, privacyReviewSaveFailed = false,
 }: SettingsPanelProps) {
@@ -42,6 +47,7 @@ export default function SettingsPanel({
   const [analyticsEnabled, setAnalyticsEnabled] = useState(hasAnalyticsConsent);
   const [showConfirm, setShowConfirm] = useState(false);
   const textSizeLabels = { small: t.textSizeSmall, medium: t.textSizeMedium, large: t.textSizeLarge };
+  const themeLabels = { warm: t.themeWarm, cool: t.themeCool, dark: t.themeDark, system: t.themeSystem };
 
   // ── 匯出為 JSON ──
   const exportAsJson = () => {
@@ -78,7 +84,7 @@ export default function SettingsPanel({
       />
 
       {/* 設定面板 */}
-      <div className="fixed inset-y-0 right-0 z-[70] w-80 max-w-full bg-white border-l border-outline/20 flex flex-col animate-fade-in-up">
+      <div className="fixed inset-y-0 right-0 z-[70] w-80 max-w-full bg-surface border-l border-outline/20 flex flex-col animate-fade-in-up">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-outline-variant/20">
           <h2 className="text-lg font-semibold text-on-surface flex items-center gap-2">
@@ -146,24 +152,37 @@ export default function SettingsPanel({
           </fieldset>}
 
           {/* ── 色彩組合 ── */}
-          <section>
-            <h3 className="text-sm font-semibold text-on-surface mb-3 flex items-center gap-2">
+          {onThemeChange && <fieldset className="min-w-0">
+            <legend className="mb-3 flex items-center gap-2 text-sm font-semibold text-on-surface">
               <MaterialIcon icon="palette" size={18} />
               {t.settingTheme}
-            </h3>
-            <div className="flex gap-2">
-              <button className="flex-1 py-2.5 px-3 rounded-xl text-sm font-medium bg-primary text-on-primary cursor-pointer">
-                {t.themeWarm}
-              </button>
-              <button className="flex-1 py-2.5 px-3 rounded-xl text-sm font-medium bg-surface-container hover:bg-surface-container-high text-on-surface-variant cursor-pointer opacity-50" disabled>
-                {t.themeCool}
-              </button>
+            </legend>
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-outline/30 bg-surface-container-low p-1">
+              {THEMES.map(option => (
+                <label key={option} className="relative min-w-0">
+                  <input
+                    className="peer sr-only"
+                    type="radio"
+                    name="chat-theme"
+                    checked={theme === option}
+                    onChange={() => onThemeChange(option)}
+                    aria-describedby={option === "system" ? "theme-system-note" : undefined}
+                  />
+                  <span className="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-transparent px-1 text-center text-sm text-on-surface hover:bg-surface-container peer-checked:border-primary/30 peer-checked:bg-primary-container peer-checked:font-semibold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary">
+                    <span aria-hidden="true" data-theme-swatch={option} className="theme-swatch" />
+                    {themeLabels[option]}
+                  </span>
+                </label>
+              ))}
             </div>
-          </section>
+            <p id="theme-system-note" className="mt-2 text-xs leading-relaxed text-on-surface-variant">{t.themeSystemNote}</p>
+            {themeSaveFailed && <p role="alert" className="mt-2 text-xs text-error">{t.preferenceSaveFailed}</p>}
+          </fieldset>}
+
 
           {onShowEmotionsChange && <section>
-            <label className="flex items-center gap-3 text-sm font-semibold text-on-surface">
-              <input type="checkbox" checked={showEmotions} onChange={event => onShowEmotionsChange(event.target.checked)} />{t.showEmotionLabels}
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-semibold text-on-surface">
+              <input type="checkbox" checked={showEmotions} onChange={event => onShowEmotionsChange(event.target.checked)} className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />{t.showEmotionLabels}
             </label>
             <p className="mt-2 text-xs leading-relaxed text-on-surface-variant">{t.emotionLabelsNote}</p>
             {preferenceSaveFailed && <p role="alert" className="mt-2 text-xs text-error">{t.preferenceSaveFailed}</p>}
@@ -185,11 +204,11 @@ export default function SettingsPanel({
           </section>}
 
           {isAnalyticsConfigured() && <section>
-            <label className="flex items-center gap-3 text-sm font-semibold text-on-surface">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm font-semibold text-on-surface">
               <input type="checkbox" checked={analyticsEnabled} onChange={event => {
                 setAnalyticsConsent(event.target.checked);
                 setAnalyticsEnabled(hasAnalyticsConsent());
-              }} />
+              }} className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" />
               分享使用統計（選用）
             </label>
             <p className="mt-2 text-xs text-on-surface-variant leading-relaxed">

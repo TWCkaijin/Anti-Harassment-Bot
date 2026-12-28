@@ -78,12 +78,12 @@ def handle_request(req: https_fn.Request) -> https_fn.Response:
 
 
 # 註冊為 Firebase HTTP 函數，支援公開呼叫 (invoker="public")
-# 增加記憶體至 512MB 以獲得更多 CPU 資源，並將超時時間延長至 180 秒
+# 1GB 記憶體供姓名 NER 權重與推論使用，並將超時時間延長至 180 秒
 @https_fn.on_request(
     region="asia-east1",
     invoker="public",
     timeout_sec=180,
-    memory=options.MemoryOption.MB_512,
+    memory=options.MemoryOption.GB_1,
     service_account=os.getenv(
         "CLIENT_PROD_SERVICE_ACCOUNT", service_account("rag-client-prod", PROJECT)
     ),
@@ -97,7 +97,7 @@ def api(req: https_fn.Request) -> https_fn.Response:
     region="asia-east1",
     invoker="public",
     timeout_sec=180,
-    memory=options.MemoryOption.MB_512,
+    memory=options.MemoryOption.GB_1,
     service_account=os.getenv(
         "CLIENT_PREVIEW_SERVICE_ACCOUNT", service_account("rag-client-dev", PROJECT)
     ),

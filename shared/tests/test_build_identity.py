@@ -169,3 +169,23 @@ def test_app_check_deploy_flags_reject_typos(value, monkeypatch):
         pytest.raises(ValueError, match="VITE_APP_CHECK_ENABLED"),
     ):
         deploy.frontend_env("example", "preview", "client")
+
+
+def test_evaluation_digest_is_deployed_only_with_client_backend(monkeypatch):
+    digest = "a1" * 32
+    monkeypatch.setenv("EVALUATION_API_KEY_SHA256", digest)
+    for environment in ["preview", "production"]:
+        assert (
+            deploy.environment_values("example", environment, "client")["EVALUATION_API_KEY_SHA256"]
+            == digest
+        )
+        assert "EVALUATION_API_KEY_SHA256" not in deploy.environment_values(
+            "example", environment, "admin"
+        )
+    monkeypatch.setenv("EVALUATION_API_KEY_SHA256", "invalid")
+    with pytest.raises(ValueError, match="SHA-256"):
+        deploy.environment_values("example", "preview", "client")
+    monkeypatch.delenv("EVALUATION_API_KEY_SHA256")
+    assert (
+        deploy.environment_values("example", "preview", "client")["EVALUATION_API_KEY_SHA256"] == ""
+    )

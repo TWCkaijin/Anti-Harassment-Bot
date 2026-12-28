@@ -245,7 +245,11 @@ def _run_chat_test(payload: dict, snapshot_config: RuntimeConfig | None = None):
             def refusal_payload(reply):
                 refusal_used[0] = True
                 return chat_api.gate_refusal_payload(
-                    reply, session_id, was_anonymized, data.chat_request
+                    reply,
+                    session_id,
+                    was_anonymized,
+                    data.chat_request,
+                    ner=config.enable_name_ner,
                 )
 
             response = asyncio.run(

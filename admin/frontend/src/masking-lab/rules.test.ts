@@ -11,6 +11,11 @@ it("preserves source offsets after full-width characters and astral Unicode", ()
   expect(previewMask(source, spans)).toBe("🙂寄到[地址1]。手機[聯絡資訊1]；撥１１３。");
 });
 
+it.each(["026657896", "02-2345-6789", "(02)2345-6789", "07 345 6789"])("detects the landline %s with or without separators", phone => {
+  const source = `我家電話是${phone}，請勿公開`;
+  expect(detectRuleSpans(source).map(span => source.slice(span.start, span.end))).toEqual([phone]);
+});
+
 it("keeps model extensions, suppresses redundant predictions and masks only the detected occurrence", () => {
   const rules = [{ start: 0, end: 3, type: "organization" }] as const;
   const spans = prioritizeRules([...rules], [

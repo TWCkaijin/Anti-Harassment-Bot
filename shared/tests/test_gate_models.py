@@ -166,9 +166,16 @@ async def test_jev_decisions_routes_and_enforces_threshold(
             if stage == "post"
             else {"stage", "current_message", "history", "case_context"}
         )
+        criteria = body["questions"]["review"]["criteria"]
+        assert set(criteria) == {
+            "allowed",
+            "technical_implementation",
+            "legal_evasion",
+            "out_of_scope",
+        }
         probabilities = {
-            code: score if code == choice else (1 - score) / 2
-            for code in body["questions"]["review"]["criteria"]
+            code: score if code == choice else (1 - score) / (len(criteria) - 1)
+            for code in criteria
         }
         return httpx.Response(
             200,

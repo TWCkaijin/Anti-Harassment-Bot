@@ -43,6 +43,10 @@ export function loadConversationStorage(): { sessions: ConversationSession[]; is
         if (analysis) safeMessage.analysis = analysis;
         else delete safeMessage.analysis;
         if (!Array.isArray(safeMessage.answerSections) || !safeMessage.answerSections.every(section => isRecord(section) && ["direction", "basis", "next_steps"].includes(String(section.kind)) && typeof section.text === "string" && Array.isArray(section.source_ids) && section.source_ids.every(id => typeof id === "string"))) delete safeMessage.answerSections;
+        delete safeMessage.localMaskedPii;
+        delete safeMessage.displayContent;
+        if (safeMessage.maskedPii !== undefined && !(Array.isArray(safeMessage.maskedPii) && safeMessage.maskedPii.every(item => isRecord(item) && typeof item.type === "string" && Number.isSafeInteger(item.start) && Number.isSafeInteger(item.end) && Number(item.start) >= 0 && Number(item.end) > Number(item.start)))) delete safeMessage.maskedPii;
+        if (safeMessage.maskedPiiTypes !== undefined && !(Array.isArray(safeMessage.maskedPiiTypes) && safeMessage.maskedPiiTypes.every(kind => typeof kind === "string"))) delete safeMessage.maskedPiiTypes;
         if (!isRecord(safeMessage.ragUsed) || !Array.isArray(safeMessage.ragUsed.sources) || !safeMessage.ragUsed.sources.every(source => typeof source === "string" || (isRecord(source) && typeof source.label === "string"))) delete safeMessage.ragUsed;
         if (safeMessage.ragUsed?.retrieval && !isRetrievalReport(safeMessage.ragUsed.retrieval)) delete safeMessage.ragUsed.retrieval;
         messages.push(safeMessage);
@@ -87,6 +91,9 @@ function serializeConversationStorage(sessions: ConversationSession[]): string {
       return { ...session, schemaVersion: 4, caseFacts: toSummaryContext(context), ...(legacyCaseFacts ? { legacyCaseFacts } : {}), messages: session.messages.map(message => {
       const safeMessage = { ...message };
       delete safeMessage.reasoning;
+      // Original masked values are for on-screen review only; never write them to storage.
+      delete safeMessage.localMaskedPii;
+      delete safeMessage.displayContent;
       const { processingTrace, analysis, clarificationDraft, ...rest } = safeMessage;
       const trace = message.role === "assistant" ? sanitizeProcessingTrace(processingTrace) : undefined;
       const safeAnalysis = message.role === "assistant" ? sanitizeAnalysis(analysis) : undefined;

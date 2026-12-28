@@ -461,9 +461,9 @@ def test_anonymization_progress_precedes_work_and_private_input_is_still_redacte
     )
     original_anonymize = chat_input.anonymize
 
-    def tracked_anonymize(message):
+    def tracked_anonymize(message, **kwargs):
         state["anonymized"] = True
-        return original_anonymize(message)
+        return original_anonymize(message, **kwargs)
 
     class Agent:
         async def run(self, **kwargs):

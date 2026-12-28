@@ -95,3 +95,17 @@ export function evidenceTitle(doc: Evidence) { return [doc.metadata.law_name, do
 export const getRevision = (id: string, revision: number) => adminFetch<{ cases: EvaluationCase[] }>(`${root}/datasets/${id}/revisions/${revision}`);
 
 export const browseDocuments = (kind: Kind, cursor: string | null) => adminFetch<Page<CorpusRecord>>(`${root}/documents?kind=${kind}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+
+export interface Preview {
+  candidates: Evidence[];
+  model_order: string[] | null;
+  final_order: string[];
+  scores: Record<string, number>;
+  selection_reasons: Record<string, string[]>;
+  rerank: { status: string } & Record<string, unknown>;
+  retrieval_ms: number;
+  elapsed_ms: number;
+}
+/** Run one masked query now; the server stores nothing. */
+export const previewQuery = (query: string, data_types: Kind[], settings: Settings, token: string) =>
+  adminFetch<Preview>(`${root}/preview`, { method: 'POST', body: json({ query, data_types, settings, external_confirmed: true }) }, token);

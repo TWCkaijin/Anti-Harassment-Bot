@@ -13,6 +13,7 @@ from rag_core.chat.models import (
     ClarificationV4,
     ReasoningEntry,
 )
+from rag_core.core.anonymizer import anonymize, mask_spans
 from rag_core.core.case_context import (
     MAX_CONTEXT_REVISION,
     SummaryUpdate,
@@ -106,6 +107,32 @@ def public_reasoning_entries(values) -> list[dict]:
     return entries
 
 
+def masked_pii_types(
+    req_obj: ChatRequest | None, was_anonymized: bool, ner: bool = False
+) -> list[str]:
+    """Name the identifier kinds masked in this turn; never echo the values."""
+    if not was_anonymized or req_obj is None:
+        return []
+    texts = [req_obj.message]
+    if req_obj.case_context is not None:
+        texts.append(getattr(req_obj.case_context, "summary", "") or "")
+    kinds: set[str] = set()
+    for text in texts:
+        if isinstance(text, str) and text:
+            kinds.update(anonymize(text, ner=ner).detected_types)
+    return sorted(kinds)
+
+
+def masked_pii(req_obj: ChatRequest | None, was_anonymized: bool, ner: bool = False) -> list[dict]:
+    """Where this turn's message was masked: type and code-point span, no values."""
+    if not was_anonymized or req_obj is None or not req_obj.message:
+        return []
+    return [
+        {"type": kind, "start": start, "end": end}
+        for kind, start, end in mask_spans(req_obj.message, ner=ner)
+    ]
+
+
 def response_payload(
     result: AgentResult,
     session_id: str,
@@ -136,6 +163,10 @@ def response_payload(
         "session_id": session_id,
         "turn_id": session_id,
         "anonymized": was_anonymized,
+        "masked_pii_types": masked_pii_types(
+            req_obj, was_anonymized, runtime_config.enable_name_ner
+        ),
+        "masked_pii": masked_pii(req_obj, was_anonymized, runtime_config.enable_name_ner),
         "rag_used": {"status": result.rag_used, "sources": result.sources or []},
         "emotion": structured_response.emotion,
         "emotion_color": structured_response.emotion_color,
@@ -194,6 +225,11 @@ def response_payload(
         )
         if "retrieval" in guidance:
             payload["rag_used"]["retrieval"] = guidance["retrieval"]
+        payload["skills_used"] = [
+            {"id": str(item["id"]), "name": str(item["name"])}
+            for item in guidance.get("skills", [])
+            if isinstance(item, dict) and item.get("id") and item.get("name")
+        ][:6]
     elif result.guidance:
         payload.update(result.guidance)
     if payload.get("contract_version") == 4:
@@ -219,7 +255,7 @@ def response_payload(
 
 
 def gate_refusal_payload(
-    reply: str, session_id: str, was_anonymized: bool, req_obj: ChatRequest
+    reply: str, session_id: str, was_anonymized: bool, req_obj: ChatRequest, *, ner: bool = False
 ) -> dict:
     """Keep refusal metadata inert under every supported chat contract."""
     payload = {
@@ -227,6 +263,8 @@ def gate_refusal_payload(
         "session_id": session_id,
         "turn_id": session_id,
         "anonymized": was_anonymized,
+        "masked_pii_types": masked_pii_types(req_obj, was_anonymized, ner),
+        "masked_pii": masked_pii(req_obj, was_anonymized, ner),
         "rag_used": {"status": False, "sources": []},
         "emotion": "中性",
         "emotion_color": "gray",
@@ -248,10 +286,15 @@ def gate_refusal_payload(
 
 
 def privacy_replacement_payload(
-    session_id: str, was_anonymized: bool, req_obj: ChatRequest, original_payload: dict
+    session_id: str,
+    was_anonymized: bool,
+    req_obj: ChatRequest,
+    original_payload: dict,
+    *,
+    ner: bool = False,
 ) -> dict:
     payload = gate_refusal_payload(
-        local_privacy_reply(req_obj.message), session_id, was_anonymized, req_obj
+        local_privacy_reply(req_obj.message), session_id, was_anonymized, req_obj, ner=ner
     )
     if "execution" in payload:
         payload["execution"]["route"] = "privacy_correction"
@@ -278,5 +321,7 @@ def validated_payload(result, session_id, was_anonymized, runtime_config, req_ob
     if has_unsupported_privacy_claim(
         payload, third_party_request=asks_for_third_party_identifiers(req_obj.message)
     ):
-        return privacy_replacement_payload(session_id, was_anonymized, req_obj, payload)
+        return privacy_replacement_payload(
+            session_id, was_anonymized, req_obj, payload, ner=runtime_config.enable_name_ner
+        )
     return payload

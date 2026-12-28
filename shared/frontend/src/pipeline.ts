@@ -28,6 +28,8 @@ export interface ClientSettings {
   pipeline: Pick<PipelineSettings, "trim_history" | "history_max_messages" | "history_max_chars" | "model_selection_mode" | "enable_analysis">;
   enable_image_upload: boolean;
   enable_reasoning_display?: boolean;
+  /** Dev mode shows the masked text in the user bubble; otherwise the original stays on screen. */
+  development_mode?: boolean;
   /** Legacy configuration only; local preparation always runs automatically. */
   enable_client_privacy_review?: boolean;
 }

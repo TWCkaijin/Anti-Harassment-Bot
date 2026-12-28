@@ -394,7 +394,58 @@ def seed_example_scenario_scripts(
     )
 
 
+# All enabled skills are shown in full while they fit this budget, so the model can
+# pick them by meaning. A larger catalog falls back to keyword-matched skills in
+# full plus a one-line entry for each of the others.
+SKILL_PROMPT_BUDGET_CHARS = 8000
+SKILL_SELECTION_HEADER = (
+    "# 可用技能\n以下是管理者設定的情境技能。依本輪使用者的實際需求與語意判斷哪些適用，"
+    "不要求使用者說出特定關鍵字；不適用的技能直接忽略，不為了使用技能而改變回答方向。"
+    "第一階段在 plan.skill_ids 列出本輪實際依循的技能 id（最多4個，沒有就給 []），"
+    "只能使用下列 id。action_buttons 只能使用全文列出技能的動作。"
+)
+
+
+def select_skills_for_prompt(
+    catalog: tuple[ScenarioScript, ...],
+    user_message: str,
+    history: list[dict[str, Any]] | None = None,
+) -> tuple[tuple[ScenarioScript, ...], tuple[ScenarioScript, ...]]:
+    """Return (skills shown in full, skills listed by name only)."""
+    enabled = tuple(script for script in catalog if script.enabled)
+    if len(format_scenario_instruction(enabled)) <= SKILL_PROMPT_BUDGET_CHARS:
+        return enabled, ()
+    full = get_matching_scenario_scripts(user_message, history, catalog=enabled)
+    return full, tuple(script for script in enabled if script not in full)
+
+
+def format_skill_prompt(
+    full: tuple[ScenarioScript, ...], listed: tuple[ScenarioScript, ...] = ()
+) -> str:
+    parts = [SKILL_SELECTION_HEADER]
+    if full:
+        parts.append(
+            "\n\n".join(
+                f"[id: {script.script_id}]\n{block}"
+                for script, block in zip(full, _instruction_blocks(full), strict=True)
+            )
+        )
+    if listed:
+        parts.append(
+            "## 其他技能（只列名稱；若適用，依共同服務原則回答並列入 skill_ids）\n"
+            + "\n".join(
+                f"- {script.script_id}：{script.name}｜{script.instruction.splitlines()[0][:100]}"
+                for script in listed
+            )
+        )
+    return "\n\n".join(parts)
+
+
 def format_scenario_instruction(scripts: tuple[ScenarioScript, ...]) -> str:
+    return "\n\n".join(_instruction_blocks(scripts))
+
+
+def _instruction_blocks(scripts: tuple[ScenarioScript, ...]) -> list[str]:
     blocks: list[str] = []
     seen: set[tuple[str, str]] = set()
     for script in scripts:
@@ -427,7 +478,7 @@ def format_scenario_instruction(scripts: tuple[ScenarioScript, ...]) -> str:
             f"## 情境腳本：{script.name}\n{script.instruction}"
             f"\n可用 action_buttons：\n{action_lines or '無新增動作'}{duplicate_note}"
         )
-    return "\n\n".join(blocks)
+    return blocks
 
 
 def available_actions(scripts: tuple[ScenarioScript, ...]) -> list[dict[str, Any]]:

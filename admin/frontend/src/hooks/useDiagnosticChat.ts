@@ -59,7 +59,7 @@ export function useDiagnosticChat(csrfToken: string, config: RuntimeConfig, mode
             interactionMode: response.interaction_mode, clarifyingQuestions: response.clarifying_questions,
             contractVersion: response.contract_version, factsRevision: nextContext.revision,
             clarification: response.clarification, answerSections: response.answer_sections,
-            analysis: response.analysis, debugToolCalls: response.debug_tool_calls,
+            analysis: response.analysis, debugToolCalls: response.debug_tool_calls, debugGateReviews: response.debug_gate_reviews, skillsUsed: response.skills_used,
           } : {}),
         };
         updateMessages([...messagesRef.current.map(item => item.id === owner.userId && response?.emotion
