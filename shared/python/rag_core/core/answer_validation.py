@@ -194,9 +194,25 @@ _ANSWER_LINK = re.compile(
 _URL_TEXT_SUFFIX = re.compile(r"^[\u3400-\u9fff。，；、！？]|^[.!?]+$")
 
 
+# Models often separate digits with a non-breaking or other Unicode hyphen
+# (07‑795‑1234) or wrap the area code in full-width brackets; a pattern that
+# only knew "-" let every such invented number through unchecked.
+_PHONE_SEPARATOR = r"[-\s.\u2010-\u2015\u2212\ufe63\uff0d]"
 _PHONE_REF = re.compile(
-    r"(?<![0-9])(?:1(?:10|13|19)|\(?0[2-9]\)?[-\s]?\d{3,4}[-\s]?\d{3,4})(?![0-9])"
+    rf"(?<!\d)(?:1(?:10|13|19)"
+    rf"|0800{_PHONE_SEPARATOR}?\d{{3}}{_PHONE_SEPARATOR}?\d{{3}}"
+    rf"|09\d{{2}}{_PHONE_SEPARATOR}?\d{{3}}{_PHONE_SEPARATOR}?\d{{3}}"
+    rf"|[(（]?0[2-8]\d{{0,2}}[)）]?{_PHONE_SEPARATOR}?\d{{3,4}}{_PHONE_SEPARATOR}?\d{{3,4}})(?!\d)"
 )
+
+# A number the model only pretends to give ("07-xxx-xxxx").
+_PHONE_PLACEHOLDER = re.compile(
+    rf"[(（]?0\d{{1,3}}[)）]?{_PHONE_SEPARATOR}?[xX＊*]{{3,4}}{_PHONE_SEPARATOR}?[xX＊*]{{3,4}}"
+)
+
+# Label, extension and brackets that belong to a removed number.
+# 專線 and 總機 are often part of a hotline's name, so drop them only before a colon.
+_PHONE_EXTENSION = r"(?:\s*(?:轉|分機|#|ext\.?)\s*\d{1,6})?"
 
 
 _CORRECTION_CUE = re.compile(r"(?:更正|說錯|錯誤|不對|不是|應該是|我記得|你確定|你說的|你提供的)")
@@ -751,13 +767,20 @@ def _source_bound_contacts(
     *,
     check_urls=True,
     approved_phones=(),
+    contacts=(),
 ):
-    """Check literal phones/URLs against dated, stored official evidence."""
+    """Check literal phones/URLs against dated, stored official evidence.
+
+    An unsupported phone is replaced by the catalogue number of the agency the
+    sentence names. With no such agency the whole sentence is dropped (text ""):
+    taking out only the digits left broken sentences such as「電話是，可以…」.
+    """
     official = {source["doc_id"]: source for source in sources if _official_source(source)}
     content = {item["source"]["doc_id"]: item["content"] for item in documents}
     supported_ids: set[str] = set()
     unsupported: list[str] = []
     replacements = []
+    substitutions = []
     for match in _URL_REF.finditer(text) if check_urls else ():
         value = match.group()
         host = urlsplit(value).hostname or ""
@@ -771,7 +794,7 @@ def _source_bound_contacts(
             supported_ids.add(candidates[0])
         else:
             unsupported.append("url")
-            replacements.append((*match.span(), "〔官方網址待核對〕"))
+            replacements.append((*match.span(), ""))
     for match in _PHONE_REF.finditer(text):
         number = re.sub(r"\D", "", match.group())
         if number in approved_phones:
@@ -788,10 +811,83 @@ def _source_bound_contacts(
             supported_ids.add(candidates[0])
         else:
             unsupported.append("phone")
-            replacements.append((*match.span(), "〔電話待核對〕"))
-    for start, end, replacement in sorted(replacements, reverse=True):
-        text = text[:start] + replacement + text[end:]
+            substitutions.append((match, _catalog_contact_for(text[: match.start()], contacts)))
+    for match in _PHONE_PLACEHOLDER.finditer(text):
+        unsupported.append("phone")
+        substitutions.append((match, _catalog_contact_for(text[: match.start()], contacts)))
+    if any(contact is None for _, contact in substitutions):
+        # No verified number to offer: a sentence without its number reads as
+        # broken, so drop the whole sentence. The caller adds one fallback line.
+        return "", supported_ids, [*unsupported, "phone_dropped"]
+    for match, contact in substitutions:
+        end = match.end() + len(re.match(_PHONE_EXTENSION, text[match.end() :]).group())
+        number = contact.phone + (f" 轉 {contact.extension}" if contact.extension else "")
+        replacements.append((match.start(), end, number))
+    if substitutions:
+        unsupported.append("phone_substituted")
+    # Remove an unsupported URL rather than print a placeholder such as
+    # 〔官方網址待核對〕, which the person can neither dial nor open.
+    for start, end, value in sorted(set(replacements), reverse=True):
+        text = text[:start] + value + text[end:]
+    if any(not value for *_, value in replacements):
+        text = _tidy_removed_contact(text)
     return text, supported_ids, unsupported
+
+
+# Pingtung County names its offices 處; 社會局 and 勞工局 are Kaohsiung's, and the
+# model keeps mixing them up.
+_PINGTUNG_AGENCY = re.compile(r"(屏東(?:縣政府|縣府|縣)?(?:的)?)(社會局|勞工局|勞工處)")
+_PINGTUNG_AGENCY_NAMES = {
+    "社會局": "社會處",
+    "勞工局": "勞動暨青年發展處",
+    "勞工處": "勞動暨青年發展處",
+}
+
+
+def _correct_agency_names(claim):
+    return _PINGTUNG_AGENCY.subn(
+        lambda match: match.group(1) + _PINGTUNG_AGENCY_NAMES[match.group(2)], claim
+    )
+
+
+def _tidy_dropped_clauses(text):
+    """Close the gaps left where a repeated notice was dropped."""
+    text = re.sub(r"[，,；;]+(?=[。！？!?]|$|\n)", "", text)
+    text = re.sub(r"([，,；;])[，,；;\s]*[，,；;]", r"\1", text)
+    text = re.sub(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]*[。！？!?，,；;]*[ \t]*(?:\n|$)", "", text)
+    text = re.sub(r"(?m)^[ \t]*[。！？!?，,；;]+[ \t]*(?:\n|$)", "", text)
+    text = re.sub(r"(?m)^([ \t]*)[。！？!?，,；;]+[ \t]*", r"\1", text)
+    return text.rstrip()
+
+
+def _catalog_contact_for(prefix, contacts):
+    """Return the catalogue entry for the agency named last before a number."""
+    best = None
+    for contact in contacts:
+        for name in (contact.label, *contact.aliases):
+            # Short codes such as 113 are numbers, not agency names.
+            if len(name) < 3 or name.isdecimal():
+                continue
+            position = prefix.rfind(name)
+            if position >= 0 and (best is None or (position + len(name), len(name)) > best[0]):
+                best = ((position + len(name), len(name)), contact)
+    return best[1] if best else None
+
+
+# Said once per reply, after a sentence with an unverifiable number was dropped.
+CONTACT_FALLBACK = "如需聯絡電話，可撥打 113 保護專線（24 小時），或以機關官方網站公布的號碼為準。"
+_CONTACT_FALLBACK_MARKER = "contact_fallback"
+
+
+def _tidy_removed_contact(text):
+    text = re.sub(r"[（(][^（）()\n]*(?:示例|範例|示意)[^（）()\n]*[）)]", "", text)
+    text = re.sub(r"[（(][\s,，、:：；;]*[）)]", "", text)
+    text = re.sub(r"[（(][\s,，、]+", lambda m: m.group()[0], text)
+    text = re.sub(r"[\s,，、]+([）)])", r"\1", text)
+    text = re.sub(r"[:：]\s*(?=[，。；、\n]|$)", "", text)
+    text = re.sub(r"\s*(?:或|及|和|、)\s*(?=[，。；！？\n]|$)", "", text)
+    text = re.sub(r"[ \t]+([，。；、！？])", r"\1", text)
+    return re.sub(r"[ \t]{2,}", " ", text)
 
 
 def _has_official_phone_for_agency(agency: str, sources: list[dict], documents: list[dict]) -> bool:
@@ -923,6 +1019,7 @@ def check_answer_units(
     allow_canonical_public_law=False,
     trusted_action_urls=None,
     approved_phones=(),
+    contacts=(),
 ) -> list[dict]:
     """Validate cited precision without rewriting the surrounding conversation.
 
@@ -996,6 +1093,7 @@ def check_answer_units(
         and re.search(r"電話|號碼|專線|網址|網頁|連結|網站", message)
     )
     result = []
+    local_notices = set()
     for section in units:
         if any(identifier not in by_id for identifier in section.source_ids):
             raise ValueError("Answer references a source outside this retrieval")
@@ -1005,7 +1103,9 @@ def check_answer_units(
         context_law = None
         context_sources = selected
         unsupported_contact = False
+        dropped_contact = False
         unsupported_article = False
+        dropped_notices = []
         reviewed_workplace_32_1 = _reviewed_workplace_32_1(selected)
         section_text = section.text
         if trusted_action_urls is not None:
@@ -1042,6 +1142,11 @@ def check_answer_units(
                         }
                     )
                 continue
+            claim, renamed = _correct_agency_names(claim)
+            if renamed and diagnostics is not None:
+                diagnostics.setdefault("rewrites", []).append(
+                    {"section": getattr(section, "kind", "answer"), "reasons": ["agency_name"]}
+                )
             safer_claim, safety_reason = _correct_police_safety_claim(claim)
             if safety_reason:
                 parts.append(safer_claim)
@@ -1056,7 +1161,8 @@ def check_answer_units(
                     )
                 continue
             if correction_about_contact or (
-                trusted_action_urls is not None and _PHONE_REF.search(claim)
+                trusted_action_urls is not None
+                and (_PHONE_REF.search(claim) or _PHONE_PLACEHOLDER.search(claim))
             ):
                 checked_claim, contact_ids, unsupported = _source_bound_contacts(
                     claim,
@@ -1064,7 +1170,10 @@ def check_answer_units(
                     documents or [],
                     check_urls=trusted_action_urls is None,
                     approved_phones=approved_phones,
+                    contacts=contacts,
                 )
+                dropped_contact = dropped_contact or "phone_dropped" in unsupported
+                unsupported = [kind for kind in unsupported if kind != "phone_dropped"]
                 if unsupported:
                     unsupported_contact = True
                     if diagnostics is not None:
@@ -1223,6 +1332,18 @@ def check_answer_units(
                     # like a statutory claim. Drop that clause and its citation.
                     revised = notice
                     clause_ids.clear()
+                    # Say each notice once per reply; repeating it after every
+                    # unsupported clause read like a malfunction.
+                    marker = "precision_notice:" + re.sub(
+                        r"^\s*(?:[-*+]|\d+[.)])?\s*|[。！？!?]+$", "", notice
+                    )
+                    shown = seen_reasons if seen_reasons is not None else local_notices
+                    if marker in shown:
+                        dropped_notices.append((len(parts), revised))
+                        # Keep the list marker and closing punctuation so the
+                        # surrounding layout can be tidied.
+                        revised = revised.replace(marker.removeprefix("precision_notice:"), "")
+                    shown.add(marker)
                 parts.append(revised)
                 retained_ids.update(clause_ids)
                 if reasons:
@@ -1245,6 +1366,14 @@ def check_answer_units(
                             }
                         )
         revised_text = "".join(parts)
+        if dropped_notices:
+            revised_text = _tidy_dropped_clauses(revised_text)
+            if not revised_text.strip():
+                # A unit made only of a repeated notice still keeps it, rather
+                # than silently disappearing from the reply.
+                for index, notice in dropped_notices:
+                    parts[index] = notice
+                revised_text = "".join(parts)
         if unsupported_article and _STATUTORY_QUOTE_CUE.search(section.text):
             # Replacing the article number alone can leave a fabricated block
             # that still looks like the law's verbatim wording. No part of this
@@ -1257,6 +1386,16 @@ def check_answer_units(
                         "section": getattr(section, "kind", "answer"),
                         "reasons": ["unverified_statutory_quote"],
                     }
+                )
+        if dropped_contact:
+            revised_text = re.sub(r"\n{3,}", "\n\n", _tidy_dropped_clauses(revised_text))
+            shown = seen_reasons if seen_reasons is not None else local_notices
+            if not correction_about_contact and _CONTACT_FALLBACK_MARKER not in shown:
+                shown.add(_CONTACT_FALLBACK_MARKER)
+                revised_text = (
+                    revised_text.rstrip() + "\n" + CONTACT_FALLBACK
+                    if revised_text.strip()
+                    else CONTACT_FALLBACK
                 )
         if unsupported_contact and correction_about_contact:
             revised_text = (

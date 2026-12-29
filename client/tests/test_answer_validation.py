@@ -1,10 +1,12 @@
 """Answer checks use synthetic laws; these tests do not assert real legal rules."""
 
+import re
 from types import SimpleNamespace
 
 import pytest
 
-from rag_core.core.answer_validation import _duration_values, check_answer_units
+from rag_core.core.answer_validation import CONTACT_FALLBACK, _duration_values, check_answer_units
+from rag_core.core.official_contacts import contact_catalog
 
 
 def source(identifier="fixture/1", law="測試法", article="1", checked=True):
@@ -275,7 +277,7 @@ def test_corrected_contact_requires_checked_official_source():
     unit = SimpleNamespace(text="可撥打 08-1234567 求助。", source_ids=[])
     result = check_answer_units([unit], [], "你說的電話錯了，應該是 08-1234567。", documents=[])[0]
     assert "08-1234567" not in result["text"]
-    assert "電話待核對" in result["text"]
+    assert "待核對" not in result["text"]
     assert "您說的這個我無法查證" in result["text"]
 
 
@@ -802,3 +804,103 @@ def test_off_domain_link_inside_a_remedy_document_is_not_trusted():
     link = "https://example.com/guide"
     unit = checked_links(f"可查閱[手冊]({link})。", f"- [手冊]({link})")
     assert link not in unit["text"] and "待核對" not in unit["text"]
+
+
+@pytest.mark.parametrize(
+    "number",
+    [
+        # Non-breaking hyphens, as the model wrote them in the reviewed replies.
+        "07\u2011795\u20111234",
+        "（電話：(02) 2758\u20111234）",
+        "（08）733-1234（示例號碼，請以官方網站為準）",
+        "0800\u2011777\u2011777",
+        "0912-345-678",
+        "（電話 02\u2011xxxx\u2011xxxx）",
+        "0800000000",
+    ],
+)
+def test_sentence_with_invented_number_is_dropped_for_one_fallback_line(number):
+    text = f"先保存證據。某協會的電話是{number}，可以先打過去詢問。也可以找朋友陪同。"
+    unit = SimpleNamespace(text=text, source_ids=[])
+    result = check_answer_units(
+        [unit], [], "我可以找誰？", documents=[], trusted_action_urls=(), approved_phones={"113"}
+    )[0]
+    assert result["text"] == f"先保存證據。也可以找朋友陪同。\n{CONTACT_FALLBACK}"
+
+
+def test_invented_number_for_a_catalogue_agency_gets_its_verified_number():
+    contacts = contact_catalog()[1]
+    unit = SimpleNamespace(text="可撥打屏東縣政府社會處（電話：08-7123456）詢問。", source_ids=[])
+    result = check_answer_units(
+        [unit],
+        [],
+        "我可以找誰？",
+        documents=[],
+        trusted_action_urls=(),
+        approved_phones={re.sub(r"\D", "", contact.phone) for contact in contacts},
+        contacts=contacts,
+    )[0]
+    assert result["text"] == "可撥打屏東縣政府社會處（電話：08-7320415 轉 5329）詢問。"
+
+
+def test_contact_fallback_line_is_said_once_per_reply():
+    seen = set()
+    units = [
+        SimpleNamespace(text="某協會電話 02-2345-6789。", source_ids=[]),
+        SimpleNamespace(text="先保存證據。另一個單位電話 07-765-4321。", source_ids=[]),
+    ]
+    texts = [
+        item["text"]
+        for unit in units
+        for item in check_answer_units(
+            [unit], [], "我可以找誰？", documents=[], trusted_action_urls=(), seen_reasons=seen
+        )
+    ]
+    assert texts == [CONTACT_FALLBACK, "先保存證據。"]
+
+
+def test_catalog_number_with_extension_is_kept():
+    text = "屏東縣政府社會處婦幼科 08-7320415 轉 5329。"
+    unit = SimpleNamespace(text=text, source_ids=[])
+    result = check_answer_units(
+        [unit],
+        [],
+        "我可以找誰？",
+        documents=[],
+        trusted_action_urls=(),
+        approved_phones={"087320415"},
+    )[0]
+    assert result["text"] == text
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("可向屏東縣政府社會局申訴。", "可向屏東縣政府社會處申訴。"),
+        ("也可找屏東縣勞工局。", "也可找屏東縣勞動暨青年發展處。"),
+        ("屏東縣政府的勞工處會協助。", "屏東縣政府的勞動暨青年發展處會協助。"),
+        ("高雄市政府社會局婦女及保護服務科。", "高雄市政府社會局婦女及保護服務科。"),
+    ],
+)
+def test_pingtung_office_names_are_corrected(text, expected):
+    diagnostics = {}
+    unit = SimpleNamespace(text=text, source_ids=[])
+    result = check_answer_units([unit], [], "我可以找誰？", documents=[], diagnostics=diagnostics)
+    assert result[0]["text"] == expected
+    assert bool(diagnostics.get("rewrites")) == (text != expected)
+
+
+def test_a_repeated_precision_notice_is_said_once():
+    text = "申訴期限為一年，調查期限為兩個月。\n- 期限為三年。\n你可以先保留證據。"
+    result = checked(text)["text"]
+    assert result.count("這項期限目前沒有可核對的官方來源") == 1
+    assert "你可以先保留證據。" in result
+    assert "- \n" not in result and "，。" not in result
+
+
+def test_a_repeated_notice_across_streamed_units_is_said_once():
+    seen = set()
+    first = checked("申訴期限為一年。你可以先休息。", seen_reasons=seen)["text"]
+    second = checked("申訴期限為二年。也可以先保留訊息。", seen_reasons=seen)["text"]
+    assert "期限目前沒有可核對的官方來源" in first
+    assert second == "也可以先保留訊息。"

@@ -165,6 +165,61 @@ def test_admin_lists_and_updates_shared_scenario_scripts(monkeypatch, signed_in)
     assert calls[0][2] == "shared-admin"
 
 
+def test_admin_reads_saves_and_resets_official_contacts(monkeypatch, signed_in):
+    catalog = {"version": "2026-12-29", "contacts": [], "revision": 3, "source": "firestore"}
+    calls = []
+    monkeypatch.setattr(admin_module, "read_contact_catalog", lambda: catalog)
+    monkeypatch.setattr(
+        admin_module,
+        "save_contact_catalog",
+        lambda payload, updated_by, expected_revision: (
+            calls.append(("save", payload, updated_by, expected_revision)) or catalog
+        ),
+    )
+    monkeypatch.setattr(
+        admin_module,
+        "reset_contact_catalog",
+        lambda expected_revision: calls.append(("reset", expected_revision)) or catalog,
+    )
+    client, headers = signed_in
+
+    response = client.get("/api/v1/admin/official-contacts", headers=headers)
+    assert response.get_json() == catalog and response.headers["ETag"] == '"3"'
+    assert (
+        client.put(
+            "/api/v1/admin/official-contacts",
+            headers={**headers, "If-Match": "3"},
+            json={"contacts": [{"label": "x"}]},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.delete(
+            "/api/v1/admin/official-contacts", headers={**headers, "If-Match": "4"}
+        ).status_code
+        == 200
+    )
+    assert calls == [
+        ("save", {"contacts": [{"label": "x"}]}, "shared-admin", 3),
+        ("reset", 4),
+    ]
+
+
+def test_stale_official_contacts_save_is_a_conflict(monkeypatch, signed_in):
+    def stale(payload, updated_by, expected_revision):
+        raise admin_module.ContactsRevisionConflict("Contact list changed; reload before saving")
+
+    monkeypatch.setattr(admin_module, "save_contact_catalog", stale)
+    client, headers = signed_in
+    response = client.put(
+        "/api/v1/admin/official-contacts",
+        headers={**headers, "If-Match": "0"},
+        json={"contacts": []},
+    )
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "contacts_conflict"
+
+
 @pytest.mark.parametrize(
     ("method", "path", "dependency", "operation", "public_detail"),
     [

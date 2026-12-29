@@ -342,7 +342,8 @@ async def test_invalid_legal_clarification_never_publishes_its_answer(streaming,
         value["question"] = None
     elif invalid == "safety":
         value["understanding"]["immediate_safety"] = True
-    agent = agent_for([streamed(value) if streaming else response(value)])
+    # The malformed reply is asked for once more; it fails again here.
+    agent = agent_for([streamed(value) if streaming else response(value)] * 2)
     published = []
 
     async def delta(text):
@@ -1393,7 +1394,7 @@ async def test_nonstream_v4_rejects_invalid_provider_envelopes(kind):
 @pytest.mark.asyncio
 async def test_v4_rejects_schema_type_coercion(field, value):
     with pytest.raises(AgentContractError):
-        await run(agent_for([response(plan(understanding=understanding(**{field: value})))]))
+        await run(agent_for([response(plan(understanding=understanding(**{field: value})))] * 2))
 
 
 @pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
@@ -1474,7 +1475,7 @@ async def test_invalid_route_is_rejected_without_retrieval_or_final_call(streami
         value["answer_units"] = []
     else:
         value["understanding"]["intent"] = "legal_direction"
-    agent = agent_for([streamed(value) if streaming else response(value)])
+    agent = agent_for([streamed(value) if streaming else response(value)] * 2)
     deltas = []
 
     async def delta(text):
@@ -1484,7 +1485,8 @@ async def test_invalid_route_is_rejected_without_retrieval_or_final_call(streami
         await run(agent, on_reply_delta=delta if streaming else None)
     assert deltas == []
     assert agent.rag.calls == []
-    assert len(agent.client.chat.completions.calls) == 1
+    # One retry of the plan call, never a retrieval or final call.
+    assert len(agent.client.chat.completions.calls) == 2
 
 
 @pytest.mark.parametrize("width", [1, 7, 4096])
@@ -1523,7 +1525,7 @@ def test_wrapped_plan_decoder_rejects_invalid_or_incomplete_envelopes(raw):
 @pytest.mark.asyncio
 async def test_route_literals_do_not_coerce_non_booleans(value):
     with pytest.raises(AgentContractError):
-        await run(agent_for([response(plan(requires_synthesis=value))]))
+        await run(agent_for([response(plan(requires_synthesis=value))] * 2))
 
 
 @pytest.mark.asyncio
@@ -1547,12 +1549,13 @@ async def test_local_parse_failure_drains_provider_without_publishing_or_replayi
         ],
         before,
     )
-    agent = agent_for([stream])
+    agent = agent_for([stream, stream])
     with pytest.raises(AgentContractError) as error:
         await run(agent, on_reply_delta=delta, on_reasoning=reasoning)
-    assert consumed == [0, 1, 2]
+    # Drained in full on each of the two attempts; nothing reached the person.
+    assert consumed == [0, 1, 2] * 2
     assert stream.closed and displayed == [] and thoughts == []
-    assert len(agent.client.chat.completions.calls) == 1
+    assert len(agent.client.chat.completions.calls) == 2
     assert error.value.safe_diagnostics == {
         "contract_reason": "plan_wrapper",
         "contract_stage": "understanding",
@@ -1597,7 +1600,7 @@ async def test_validation_drain_timeout_preserves_original_failure(monkeypatch):
         pass
 
     with pytest.raises(AgentContractError) as error:
-        await asyncio.wait_for(run(agent_for([stream]), on_reply_delta=delta), 1)
+        await asyncio.wait_for(run(agent_for([stream, stream]), on_reply_delta=delta), 1)
     assert stream.closed
     assert error.value.safe_diagnostics["contract_reason"] == "plan_wrapper"
 
@@ -1615,8 +1618,8 @@ async def test_validation_drain_has_size_limit(monkeypatch):
 
     stream = Stream([chunk('{"wrong":'), chunk("x" * 33), chunk(finish="stop")], before)
     with pytest.raises(AgentContractError) as error:
-        await run(agent_for([stream]), on_reply_delta=delta)
-    assert consumed == [0, 1] and stream.closed
+        await run(agent_for([stream, stream]), on_reply_delta=delta)
+    assert consumed == [0, 1] * 2 and stream.closed
     assert error.value.safe_diagnostics["contract_reason"] == "plan_wrapper"
 
 
@@ -1631,7 +1634,7 @@ async def test_validation_failure_is_not_replaced_by_later_transport_failure():
 
     stream = Stream([chunk('{"wrong":'), chunk(finish="stop")], before)
     with pytest.raises(AgentContractError) as error:
-        await run(agent_for([stream]), on_reply_delta=delta)
+        await run(agent_for([stream, stream]), on_reply_delta=delta)
     assert stream.closed
     assert error.value.safe_diagnostics["contract_reason"] == "plan_wrapper"
 
@@ -2013,3 +2016,120 @@ def test_suggested_replies_drop_assistant_sentences_and_fall_back():
     assert clean_suggested_replies(bad) == ["我想了解申訴管道", "我想先整理情況"]
     mixed = ["我想了解申訴管道。", "請您提供更多資訊", "發生在學校"]
     assert clean_suggested_replies(mixed) == ["我想了解申訴管道", "發生在學校"]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_malformed_plan_is_asked_for_again_before_anything_is_shown(streaming):
+    # Seen with a real provider: the route flag nested inside understanding and
+    # scope left out. The person used to get a server error for it.
+    misnested = plan(understanding={**understanding(), "requires_synthesis": False})
+    del misnested["understanding"]["scope"]
+    valid = plan()
+    agent = agent_for(
+        [streamed(misnested), streamed(valid)]
+        if streaming
+        else [response(misnested), response(valid)]
+    )
+    displayed = []
+
+    async def delta(text):
+        displayed.append(text)
+
+    result = await run(agent, on_reply_delta=delta if streaming else None)
+    assert json.loads(result.reply)["reply"] == valid["answer_units"][0]["text"]
+    assert len(agent.client.chat.completions.calls) == 2
+    assert result.guidance["execution"]["model_calls"] == 2
+    if streaming:
+        assert "".join(displayed) == valid["answer_units"][0]["text"]
+
+
+async def test_reply_cut_at_the_output_limit_is_asked_for_again():
+    cut = response(plan())
+    cut.choices[0].finish_reason = "length"
+    agent = agent_for([cut, response(plan())])
+    result = await run(agent)
+    assert json.loads(result.reply)["reply"] == plan()["answer_units"][0]["text"]
+    assert len(agent.client.chat.completions.calls) == 2
+
+
+async def test_a_second_malformed_reply_is_not_asked_for_a_third_time():
+    cut = response(plan())
+    cut.choices[0].finish_reason = "length"
+    agent = agent_for([cut, cut, response(plan())])
+    with pytest.raises(v4.ModelOutputLimitError):
+        await run(agent)
+    assert len(agent.client.chat.completions.calls) == 2
+
+
+async def test_output_is_capped_when_no_limit_is_configured():
+    agent = agent_for([response(plan())])
+    await run(agent, runtime_config=fake_runtime_config(max_tokens=0))
+    assert agent.client.chat.completions.calls[0]["max_tokens"] == v4.DEFAULT_MAX_TOKENS
+
+
+def test_a_repeated_retrieval_type_is_dropped_not_rejected():
+    request = v4.RetrievalRequest.model_validate(
+        {"query": "合成查詢", "data_types": ["law", "law", "remedy"]}, strict=True
+    )
+    assert request.data_types == ["law", "remedy"]
+
+
+@pytest.mark.parametrize(
+    "message", ["不確定", "我沒有任何線索。", "我不知道他是哪裡人，當時也沒有人看見。"]
+)
+async def test_no_follow_up_question_after_the_person_says_they_do_not_know(message):
+    agent = agent_for([response(plan())])
+    await run(
+        agent,
+        user_message=message,
+        history=[
+            {"role": "user", "content": "我在活動中被騷擾了。"},
+            {"role": "assistant", "content": "請問對方的身分是？"},
+        ],
+    )
+    call = agent.client.chat.completions.calls[0]
+    branches = call["response_format"]["json_schema"]["schema"]["properties"]["plan"]["anyOf"]
+    assert "#/$defs/ClarificationPlan" not in {branch["$ref"] for branch in branches}
+    policy = next(
+        json.loads(item["content"])["request_policy"]
+        for item in call["messages"]
+        if item["role"] == "system" and item["content"].startswith('{"request_policy"')
+    )
+    assert policy["auto_clarify"] is False
+
+
+async def test_first_message_saying_i_do_not_know_can_still_be_clarified():
+    agent = agent_for([response(plan())])
+    await run(agent, user_message="不確定")
+    branches = agent.client.chat.completions.calls[0]["response_format"]["json_schema"]["schema"][
+        "properties"
+    ]["plan"]["anyOf"]
+    assert "#/$defs/ClarificationPlan" in {branch["$ref"] for branch in branches}
+
+
+async def test_model_is_given_the_checked_contact_numbers():
+    agent = agent_for([response(plan())])
+    await run(agent)
+    system = "\n".join(
+        item["content"]
+        for item in agent.client.chat.completions.calls[0]["messages"]
+        if item["role"] == "system"
+    )
+    assert "屏東縣政府社會處婦幼科：08-7320415 轉 5329" in system
+    assert "屏東縣政府勞動暨青年發展處：08-7558048" in system
+
+
+async def test_a_reply_that_streams_only_whitespace_is_abandoned_and_asked_for_again(monkeypatch):
+    monkeypatch.setattr(v4, "MAX_BLANK_RUN", 50)
+    runaway = Stream(
+        [chunk('{"plan":{"understanding":'), *[chunk(" \u200b" * 10) for _ in range(10)]]
+    )
+    agent = agent_for([runaway, streamed(plan())])
+
+    async def delta(_text):
+        pass
+
+    result = await run(agent, on_reply_delta=delta)
+    assert json.loads(result.reply)["reply"] == plan()["answer_units"][0]["text"]
+    assert runaway.closed
+    assert len(agent.client.chat.completions.calls) == 2

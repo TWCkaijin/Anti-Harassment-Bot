@@ -23,3 +23,14 @@ def synthetic_workbooks(tmp_path):
     write_scenario_workbook(paths[0], "Sheet1", 335, label="性工法")
     write_scenario_workbook(paths[1], "工作表1", 299, label="性騷法")
     return paths
+
+
+@pytest.fixture(autouse=True)
+def packaged_official_contacts(monkeypatch):
+    """Tests use the packaged contact list unless they install a stored one."""
+    from rag_core.core import official_contacts
+
+    monkeypatch.setattr(official_contacts, "_stored_document", lambda: {})
+    official_contacts.invalidate_contact_catalog_cache()
+    yield
+    official_contacts.invalidate_contact_catalog_cache()
