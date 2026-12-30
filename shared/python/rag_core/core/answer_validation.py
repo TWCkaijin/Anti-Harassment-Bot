@@ -768,12 +768,15 @@ def _source_bound_contacts(
     check_urls=True,
     approved_phones=(),
     contacts=(),
+    context="",
 ):
     """Check literal phones/URLs against dated, stored official evidence.
 
     An unsupported phone is replaced by the catalogue number of the agency the
     sentence names. With no such agency the whole sentence is dropped (text ""):
     taking out only the digits left broken sentences such as「電話是，可以…」.
+    ``context`` is the reply text before this sentence; a number on its own
+    list line takes the agency from the heading above it.
     """
     official = {source["doc_id"]: source for source in sources if _official_source(source)}
     content = {item["source"]["doc_id"]: item["content"] for item in documents}
@@ -811,10 +814,10 @@ def _source_bound_contacts(
             supported_ids.add(candidates[0])
         else:
             unsupported.append("phone")
-            substitutions.append((match, _catalog_contact_for(text[: match.start()], contacts)))
+            substitutions.append((match, _agency_contact(text[: match.start()], context, contacts)))
     for match in _PHONE_PLACEHOLDER.finditer(text):
         unsupported.append("phone")
-        substitutions.append((match, _catalog_contact_for(text[: match.start()], contacts)))
+        substitutions.append((match, _agency_contact(text[: match.start()], context, contacts)))
     if any(contact is None for _, contact in substitutions):
         # No verified number to offer: a sentence without its number reads as
         # broken, so drop the whole sentence. The caller adds one fallback line.
@@ -854,6 +857,9 @@ def _tidy_dropped_clauses(text):
     """Close the gaps left where a repeated notice was dropped."""
     text = re.sub(r"[，,；;]+(?=[。！？!?]|$|\n)", "", text)
     text = re.sub(r"([，,；;])[，,；;\s]*[，,；;]", r"\1", text)
+    # A dropped leading clause leaves the next one starting with its comma.
+    text = re.sub(r"(?m)^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)[，,；;、]+[ \t]*", r"\1", text)
+    text = re.sub(r"([。！？!?])[ \t]*[，,；;、]+[ \t]*", r"\1", text)
     text = re.sub(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])[ \t]*[。！？!?，,；;]*[ \t]*(?:\n|$)", "", text)
     text = re.sub(r"(?m)^[ \t]*[。！？!?，,；;]+[ \t]*(?:\n|$)", "", text)
     text = re.sub(r"(?m)^([ \t]*)[。！？!?，,；;]+[ \t]*", r"\1", text)
@@ -872,6 +878,39 @@ def _catalog_contact_for(prefix, contacts):
             if position >= 0 and (best is None or (position + len(name), len(name)) > best[0]):
                 best = ((position + len(name), len(name)), contact)
     return best[1] if best else None
+
+
+_HEADING_LOOKBACK_LINES = 4
+
+
+def _heading_agency(context, contacts):
+    """Return the agency named in the heading or label line a number sits under.
+
+    Walks up a few lines from the number. A line with its own phone belongs to
+    another entry, so the search stops there rather than borrow its agency.
+    """
+    seen = 0
+    for line in reversed(context.splitlines()):
+        if not line.strip():
+            continue
+        if _PHONE_REF.search(line) or _PHONE_PLACEHOLDER.search(line):
+            return None
+        contact = _catalog_contact_for(line, contacts)
+        if contact is not None:
+            return contact
+        seen += 1
+        if seen >= _HEADING_LOOKBACK_LINES or line.lstrip().startswith("#"):
+            return None
+    return None
+
+
+def _agency_contact(prefix, context, contacts):
+    """The agency named before a number on its line, else in the heading above."""
+    above, _, line_start = context.rpartition("\n")
+    contact = _catalog_contact_for(line_start + prefix, contacts)
+    if contact is None and above:
+        contact = _heading_agency(above, contacts)
+    return contact
 
 
 # Said once per reply, after a sentence with an unverifiable number was dropped.
@@ -1132,7 +1171,9 @@ def check_answer_units(
                             "reasons": [reason],
                         }
                     )
+        consumed = 0
         for claim in _sentences(section_text):
+            before, consumed = section_text[:consumed], consumed + len(claim)
             if is_private_referral_sentence(claim):
                 if diagnostics is not None:
                     diagnostics.setdefault("rewrites", []).append(
@@ -1171,6 +1212,7 @@ def check_answer_units(
                     check_urls=trusted_action_urls is None,
                     approved_phones=approved_phones,
                     contacts=contacts,
+                    context=before,
                 )
                 dropped_contact = dropped_contact or "phone_dropped" in unsupported
                 unsupported = [kind for kind in unsupported if kind != "phone_dropped"]

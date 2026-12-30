@@ -859,6 +859,60 @@ def test_contact_fallback_line_is_said_once_per_reply():
     assert texts == [CONTACT_FALLBACK, "先保存證據。"]
 
 
+def _catalogue_checked(text):
+    contacts = contact_catalog()[1]
+    unit = SimpleNamespace(text=text, source_ids=[])
+    return check_answer_units(
+        [unit],
+        [],
+        "可以給我電話嗎？",
+        documents=[],
+        trusted_action_urls=(),
+        approved_phones={re.sub(r"\D", "", contact.phone) for contact in contacts},
+        contacts=contacts,
+    )[0]["text"]
+
+
+def test_invented_number_under_an_agency_heading_gets_its_verified_number():
+    # Seen live (D15): the agency was in the heading, the number on the next line.
+    text = (
+        "### 1. 屏東縣政府勞動暨青年發展處（負責職場性騷擾）\n"
+        "- **電話**：08-7351234\n"
+        "- 可說明遭受的報復情形。\n"
+    )
+    revised = _catalogue_checked(text)
+    assert "- **電話**：08-7558048\n" in revised
+    assert "08-7351234" not in revised
+    assert CONTACT_FALLBACK not in revised
+
+
+def test_heading_lookup_does_not_borrow_a_sibling_entrys_agency():
+    text = "### 政府窗口\n- 屏東縣政府社會處婦幼科：08-7320415 轉 5329\n- 電話：02-23456789\n"
+    revised = _catalogue_checked(text)
+    assert "02-23456789" not in revised
+    assert revised.count("08-7320415") == 1
+    assert CONTACT_FALLBACK in revised
+
+
+def test_heading_lookup_stops_at_the_nearest_heading():
+    text = "## 屏東縣政府勞動暨青年發展處\n說明。\n### 其他單位\n- 電話：02-23456789\n"
+    revised = _catalogue_checked(text)
+    assert "08-7558048" not in revised
+    assert CONTACT_FALLBACK in revised
+
+
+def test_repeated_article_notice_does_not_leave_a_leading_comma():
+    # Seen live: the second bullet became "- ，受害人可於二年內…".
+    text = (
+        "- 《性騷擾防治法》第14條規定，受害人可於二年內檢舉。\n"
+        "- 依《性騷擾防治法》第14條，受害人可於二年內向主管機關檢舉。\n"
+    )
+    revised = checked(text)["text"]
+    assert "，受害人可於二年內向主管機關檢舉" not in revised
+    assert "- 受害人可於二年內向主管機關檢舉。" in revised
+    assert not re.search(r"(?m)^[ \t]*(?:[-*+]|\d+[.)])?[ \t]*[，,；;、]", revised)
+
+
 def test_catalog_number_with_extension_is_kept():
     text = "屏東縣政府社會處婦幼科 08-7320415 轉 5329。"
     unit = SimpleNamespace(text=text, source_ids=[])

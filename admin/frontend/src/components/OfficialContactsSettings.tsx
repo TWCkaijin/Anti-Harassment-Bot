@@ -32,10 +32,12 @@ const fromDraft = (draft: Draft): OfficialContact => ({
 export default function OfficialContactsSettings({ csrfToken }: { csrfToken: string }) {
   const [catalog, setCatalog] = useState<OfficialContactCatalog | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
   const focusKey = useRef<string | null>(null);
+  // Compared with the loaded list, so undoing an edit by hand clears it.
+  const dirty = catalog !== null && JSON.stringify(drafts.map(fromDraft))
+    !== JSON.stringify(catalog.contacts.map((contact) => fromDraft(toDraft(contact))));
 
   // Bring a just-added entry into view and put the cursor in its name field.
   useEffect(() => {
@@ -49,7 +51,6 @@ export default function OfficialContactsSettings({ csrfToken }: { csrfToken: str
   const show = (latest: OfficialContactCatalog) => {
     setCatalog(latest);
     setDrafts(latest.contacts.map(toDraft));
-    setDirty(false);
   };
   const fail = (failure: unknown, fallback: string) =>
     setMessage({ error: true, text: errorMessage(failure, fallback) });
@@ -78,17 +79,14 @@ export default function OfficialContactsSettings({ csrfToken }: { csrfToken: str
 
   const edit = (key: string, changes: Partial<Draft>) => {
     setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...changes } : draft)));
-    setDirty(true);
   };
   const add = () => {
     const draft = toDraft({ label: "", aliases: [], phone: "", extension: null, source_url: "https://", checked_at: today() });
     focusKey.current = draft.key;
     setDrafts((current) => [...current, draft]);
-    setDirty(true);
   };
   const remove = (key: string) => {
     setDrafts((current) => current.filter((draft) => draft.key !== key));
-    setDirty(true);
   };
 
   const apply = async (action: () => Promise<OfficialContactCatalog>, done: string) => {

@@ -62,6 +62,16 @@ describe("OfficialContactsSettings", () => {
     expect(screen.getByDisplayValue("abc")).toBeVisible();
   });
 
+  it("is back in sync after adding and then deleting an entry", async () => {
+    render(<OfficialContactsSettings csrfToken="csrf" />);
+    await screen.findByDisplayValue("113 保護專線");
+    fireEvent.click(screen.getByRole("button", { name: "新增電話" }));
+    expect(screen.getByRole("button", { name: "儲存電話表" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "刪除第 2 筆" }));
+    expect(screen.getByRole("button", { name: "已同步" })).toBeDisabled();
+    expect(screen.queryByText("有尚未儲存的變更")).toBeNull();
+  });
+
   it("asks before reloading over unsaved changes", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<OfficialContactsSettings csrfToken="csrf" />);
