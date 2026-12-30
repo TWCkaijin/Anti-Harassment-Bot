@@ -934,6 +934,17 @@ def test_catalog_number_with_extension_is_kept():
         ("也可找屏東縣勞工局。", "也可找屏東縣勞動暨青年發展處。"),
         ("屏東縣政府的勞工處會協助。", "屏東縣政府的勞動暨青年發展處會協助。"),
         ("高雄市政府社會局婦女及保護服務科。", "高雄市政府社會局婦女及保護服務科。"),
+        # Seen on dev-preview: the aside became 「（原屏東縣社會處）」.
+        ("屏東縣政府社會處（原屏東縣社會局）電話請見官網。", "屏東縣政府社會處電話請見官網。"),
+        ("屏東縣政府社會處（原為社會局）受理。", "屏東縣政府社會處受理。"),
+        # Seen live with the prompt alone: the right name with the wrong one in brackets.
+        (
+            "可以向屏東縣勞動暨青年發展處（屏東縣勞工局）提出申訴。",
+            "可以向屏東縣勞動暨青年發展處提出申訴。",
+        ),
+        ("向勞動暨青年發展處（勞工局）申訴。", "向勞動暨青年發展處申訴。"),
+        ("受理的是屏東縣社會處，不是屏東縣社會局。", "受理的是屏東縣社會處，不是屏東縣社會局。"),
+        ("屏東縣社會處（不是社會局）受理。", "屏東縣社會處（不是社會局）受理。"),
     ],
 )
 def test_pingtung_office_names_are_corrected(text, expected):
@@ -958,3 +969,42 @@ def test_a_repeated_notice_across_streamed_units_is_said_once():
     second = checked("申訴期限為二年。也可以先保留訊息。", seen_reasons=seen)["text"]
     assert "期限目前沒有可核對的官方來源" in first
     assert second == "也可以先保留訊息。"
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "雇主須設置申訴管道（來源：rag_documents/law-N0030014-13）。",
+        "雇主須設置申訴管道(來源: rag_documents/law-N0030014-13)。",
+        "雇主須設置申訴管道【rag_documents/law-N0030014-13】。",
+        "雇主須設置申訴管道。來源：`rag_documents/law-N0030014-13`",
+        "雇主須設置申訴管道（rag_documents/law-N0030014-13、rag_remedies/r1）。",
+    ],
+)
+def test_source_ids_written_into_the_reply_are_removed(written):
+    # Seen on dev-preview: the model followed the prompt and wrote the ID inline.
+    law = source("rag_documents/law-N0030014-13", "性別平等工作法", "13")
+    result = checked(written, [law])
+    assert result["text"] == "雇主須設置申訴管道。"
+    assert result["source_ids"] == ["rag_documents/law-N0030014-13"]
+
+
+def test_source_id_strip_keeps_urls_and_reply_text():
+    law = source("law/work-12", "性別平等工作法", "12")
+    text = (
+        "依性別平等工作法第12條（來源：law/work-12）處理，"
+        "條文見 https://law.moj.gov.tw/law/work-12 。"
+    )
+    result = checked(text, [law])
+    assert "（來源" not in result["text"]
+    assert "https://law.moj.gov.tw/law/work-12" in result["text"]
+    assert result["text"].startswith("依性別平等工作法第12條處理，")
+
+
+def test_agency_names_come_from_the_admin_table():
+    from rag_core.core.official_contacts import AgencyName
+
+    names = (AgencyName("臺中市", ("勞工處",), "勞工局"),)
+    unit = SimpleNamespace(text="可向臺中市政府勞工處申訴，或找屏東縣社會局。", source_ids=[])
+    result = check_answer_units([unit], [], "我可以找誰？", documents=[], agency_names=names)
+    assert result[0]["text"] == "可向臺中市政府勞工局申訴，或找屏東縣社會局。"

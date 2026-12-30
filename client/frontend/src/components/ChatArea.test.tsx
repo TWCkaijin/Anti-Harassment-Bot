@@ -499,3 +499,32 @@ it("lists values the browser masked before sending", () => {
   expect(rows).toHaveLength(1);
   expect(rows[0]).toHaveTextContent("0912345678手機號碼");
 });
+
+it("lists summary values the server masked, read back from the sent summary", () => {
+  // Seen on dev-preview: only the summary was masked, and the dialog listed nothing.
+  const user: ConversationMessage = { id: "u-sum", role: "user", content: "有什麼管道？", timestamp: 1 };
+  const reply = assistantMessage({ id: "a-sum", interactionMode: "answer", clarifyingQuestions: [], actionButtons: [], anonymized: true, maskedPiiTypes: ["person_name"], localMaskedPii: [{ type: "person_name", value: "王小明" }] });
+  render(<I18nProvider><ChatArea messages={[user, reply]} caseFacts={{ schema_version: 3, revision: 1, facts: {}, summary: "摘要", summary_origin: "model" }} onSaveCaseFacts={vi.fn()} onSend={vi.fn()} onOpenSidebar={vi.fn()} onStop={vi.fn()} isLoading={false} backendConnected /></I18nProvider>);
+  fireEvent.click(screen.getAllByRole("button", { name: "查看目前摘要" })[0]);
+  const rows = within(screen.getByRole("region", { name: "已遮罩的個人資訊訊息" })).getAllByRole("listitem");
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveTextContent("王小明姓名");
+});
+
+it("names masked kinds whose originals are no longer on the page", () => {
+  const user: ConversationMessage = { id: "u-gone", role: "user", content: "有什麼管道？", timestamp: 1 };
+  const reply = assistantMessage({ id: "a-gone", interactionMode: "answer", clarifyingQuestions: [], actionButtons: [], anonymized: true, maskedPiiTypes: ["person_name"] });
+  render(<I18nProvider><ChatArea messages={[user, reply]} caseFacts={{ schema_version: 3, revision: 1, facts: {}, summary: "摘要", summary_origin: "model" }} onSaveCaseFacts={vi.fn()} onSend={vi.fn()} onOpenSidebar={vi.fn()} onStop={vi.fn()} isLoading={false} backendConnected /></I18nProvider>);
+  fireEvent.click(screen.getAllByRole("button", { name: "查看目前摘要" })[0]);
+  const section = screen.getByRole("region", { name: "已遮罩的個人資訊訊息" });
+  expect(section).toHaveTextContent("原文沒有保存在此頁");
+  expect(within(section).getByRole("listitem")).toHaveTextContent("姓名");
+});
+
+it("says why nothing is listed when no masked kind is known", () => {
+  const user: ConversationMessage = { id: "u-none", role: "user", content: "有什麼管道？", timestamp: 1 };
+  const reply = assistantMessage({ id: "a-none", interactionMode: "answer", clarifyingQuestions: [], actionButtons: [], anonymized: true });
+  render(<I18nProvider><ChatArea messages={[user, reply]} caseFacts={{ schema_version: 3, revision: 1, facts: {}, summary: "摘要", summary_origin: "model" }} onSaveCaseFacts={vi.fn()} onSend={vi.fn()} onOpenSidebar={vi.fn()} onStop={vi.fn()} isLoading={false} backendConnected /></I18nProvider>);
+  fireEvent.click(screen.getAllByRole("button", { name: "查看目前摘要" })[0]);
+  expect(screen.getByRole("region", { name: "已遮罩的個人資訊訊息" })).toHaveTextContent("無法顯示原文");
+});

@@ -84,7 +84,8 @@ export interface DebugGateReview {
 
 export interface SkillUsed { id: string; name: string }
 
-export interface MaskedPiiSpan { type: string; start: number; end: number }
+/** `field` says which sent text the offsets count in; older servers send message spans without it. */
+export interface MaskedPiiSpan { type: string; field?: "message" | "summary"; start: number; end: number }
 
 export interface ChatResponse {
   reply: string;
@@ -92,7 +93,7 @@ export interface ChatResponse {
   anonymized: boolean;
   /** Kinds of identifiers the backend masked this turn (never the values). */
   masked_pii_types?: string[];
-  /** Where this turn's message was masked (Unicode code-point offsets); never the values. */
+  /** Where this turn's message or summary was masked (Unicode code-point offsets); never the values. */
   masked_pii?: MaskedPiiSpan[];
   rag_used: RagInfo;
   emotion?: string;

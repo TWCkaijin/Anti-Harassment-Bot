@@ -115,3 +115,44 @@ def test_read_outage_keeps_the_last_good_list(stored, monkeypatch):
     assert contacts_module.contact_catalog() == saved
     contacts_module.invalidate_contact_catalog_cache()
     assert contacts_module.contact_catalog() == contacts_module.packaged_contact_catalog()
+
+
+def test_agency_names_are_saved_with_the_list_and_used_by_chat(stored):
+    names = [{"region": "臺中市", "wrong": ["勞工處"], "correct": "勞工局"}]
+    saved = contacts_module.save_contact_catalog(
+        {"contacts": [_entry()], "agency_names": names}, "admin", expected_revision=0
+    )
+    assert saved["agency_names"] == names
+    assert [name.correct for name in contacts_module.agency_names()] == ["勞工局"]
+    prompt = contacts_module.contact_prompt()
+    assert "臺中市：正確名稱「勞工局」；禁止使用：勞工處" in prompt
+    assert "強制規定" in prompt
+
+
+def test_a_list_saved_without_agency_names_keeps_the_packaged_table(stored):
+    stored["catalog"] = {"version": "2026-12-01", "contacts": [_entry()], "revision": 1}
+    contacts_module.invalidate_contact_catalog_cache()
+    assert contacts_module.agency_names() == contacts_module.packaged_agency_names()
+    assert contacts_module.read_contact_catalog()["agency_names"][0]["region"] == "屏東縣"
+
+
+@pytest.mark.parametrize(
+    "names,message",
+    [
+        ([{"region": "屏東縣", "wrong": ["社會處"], "correct": "社會處"}], "cannot be the correct"),
+        ([{"region": "Pingtung", "wrong": ["社會局"], "correct": "社會處"}], "region must be"),
+        ([{"region": "屏東縣", "wrong": [], "correct": "社會處"}], "wrong must list"),
+        (
+            [
+                {"region": "屏東縣", "wrong": ["社會局"], "correct": "社會處"},
+                {"region": "屏東", "wrong": ["社會局"], "correct": "社會處"},
+            ],
+            "only once per region",
+        ),
+    ],
+)
+def test_invalid_agency_names_are_rejected(stored, names, message):
+    with pytest.raises(ValueError, match=message):
+        contacts_module.save_contact_catalog(
+            {"contacts": [_entry()], "agency_names": names}, "admin", expected_revision=0
+        )

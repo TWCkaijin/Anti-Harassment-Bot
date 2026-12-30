@@ -29,7 +29,8 @@ export interface ConversationMessage {
   timestamp: number;
   anonymized?: boolean;
   maskedPiiTypes?: string[];
-  /** Values the browser masked before sending this user message; kept in memory only, never persisted. */
+  /** Masked values read back on this device: typed text the browser masked (user), or the sent
+   *  summary the server masked (assistant). Kept in memory only, never persisted. */
   localMaskedPii?: { type: string; value: string }[];
   /** What the user typed, shown in their own bubble outside dev mode; in memory only, never persisted. */
   displayContent?: string;

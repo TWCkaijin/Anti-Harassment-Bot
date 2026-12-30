@@ -89,5 +89,10 @@ def admin_bucket(project: str, environment: str) -> str:
     return f"{project}-admin-{suffix}"
 
 
+def model_bucket(project: str) -> str:
+    """Private bucket for third-party model files the backend loads (shared by dev and prod)."""
+    return f"{project}-models"
+
+
 def service_account(name: str, project: str) -> str:
     return f"{name}@{project}.iam.gserviceaccount.com"

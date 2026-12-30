@@ -30,6 +30,8 @@ CONTACTS_DOCUMENT = "catalog"
 CONTACTS_CACHE_TTL_SECONDS = 60
 MAX_CONTACTS = 200
 MAX_ALIASES = 20
+MAX_AGENCY_NAMES = 50
+MAX_WRONG_NAMES = 10
 _CONTACT = re.compile(r"電話|總機|專線|號碼|分機")
 _CORRECTION = re.compile(r"更正|說錯|錯了|不對|應該是|才對")
 _DECLARATION = re.compile(r"(?:電話|總機|專線|號碼)(?:號碼)?\s*(?:是|為|[:：])")
@@ -50,6 +52,21 @@ class OfficialContact:
 
     def public_dict(self) -> dict[str, Any]:
         return {**asdict(self), "aliases": list(self.aliases)}
+
+
+@dataclass(frozen=True)
+class AgencyName:
+    """A local office's correct name, and the names the model confuses it with.
+
+    The wrong names are only rewritten after the region, e.g. 屏東縣政府社會局.
+    """
+
+    region: str
+    wrong: tuple[str, ...]
+    correct: str
+
+    def public_dict(self) -> dict[str, Any]:
+        return {**asdict(self), "wrong": list(self.wrong)}
 
 
 class ContactsRevisionConflict(ValueError):
@@ -102,6 +119,47 @@ def _parse_contact(entry: Any, index: int) -> OfficialContact:
     return OfficialContact(label, tuple(cleaned_aliases), phone, extension, source_url, checked_at)
 
 
+def _parse_agency_name(entry: Any, index: int) -> AgencyName:
+    where = f"Agency name {index + 1}"
+    if not isinstance(entry, dict):
+        raise ValueError(f"{where} must be an object")
+    try:
+        region = _text(entry, "region", 10)
+        correct = _text(entry, "correct", 30)
+    except ValueError as exc:
+        raise ValueError(f"{where}: {exc}") from None
+    if not re.fullmatch(r"[\u3400-\u9fff]{2,10}", region):
+        raise ValueError(f"{where}: region must be a county or city name such as 屏東縣")
+    wrong = entry.get("wrong")
+    if not isinstance(wrong, list) or not 1 <= len(wrong) <= MAX_WRONG_NAMES:
+        raise ValueError(f"{where}: wrong must list 1 to {MAX_WRONG_NAMES} names")
+    cleaned = []
+    for name in wrong:
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 30:
+            raise ValueError(f"{where}: each wrong name must be 1 to 30 characters")
+        if name.strip() == correct:
+            raise ValueError(f"{where}: a wrong name cannot be the correct name")
+        if name.strip() not in cleaned:
+            cleaned.append(name.strip())
+    return AgencyName(region, tuple(cleaned), correct)
+
+
+def parse_agency_names(data: Any) -> tuple[AgencyName, ...]:
+    """Validate the agency name table; same rules for the packaged and stored copies."""
+    if not isinstance(data, list) or len(data) > MAX_AGENCY_NAMES:
+        raise ValueError(f"Agency names must be a list of at most {MAX_AGENCY_NAMES} entries")
+    names = tuple(_parse_agency_name(entry, index) for index, entry in enumerate(data))
+    pairs = [(region_core(name.region), wrong) for name in names for wrong in name.wrong]
+    if len(pairs) != len(set(pairs)):
+        raise ValueError("Each wrong name may be listed only once per region")
+    return names
+
+
+def region_core(region: str) -> str:
+    """屏東縣 and 屏東 name the same place; the suffix is matched separately."""
+    return re.sub(r"(?:縣|市)$", "", region) or region
+
+
 def parse_contact_catalog(data: Any) -> tuple[str, tuple[OfficialContact, ...]]:
     """Validate a whole list; the same rules apply to the packaged and stored copies."""
     if not isinstance(data, dict) or not isinstance(data.get("contacts"), list):
@@ -120,8 +178,25 @@ def parse_contact_catalog(data: Any) -> tuple[str, tuple[OfficialContact, ...]]:
 
 
 @lru_cache(maxsize=1)
+def _packaged_document() -> dict[str, Any]:
+    return json.loads(_CATALOG.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=1)
 def packaged_contact_catalog() -> tuple[str, tuple[OfficialContact, ...]]:
-    return parse_contact_catalog(json.loads(_CATALOG.read_text(encoding="utf-8")))
+    return parse_contact_catalog(_packaged_document())
+
+
+@lru_cache(maxsize=1)
+def packaged_agency_names() -> tuple[AgencyName, ...]:
+    return parse_agency_names(_packaged_document().get("agency_names", []))
+
+
+def _stored_agency_names(stored: dict[str, Any] | None) -> tuple[AgencyName, ...]:
+    # A list saved before the table existed keeps the packaged table.
+    if stored is None or "agency_names" not in stored:
+        return packaged_agency_names()
+    return parse_agency_names(stored["agency_names"])
 
 
 def _catalog_ref():
@@ -143,7 +218,7 @@ def _saved_list(document: dict[str, Any]) -> dict[str, Any] | None:
     return document if "contacts" in document and not document.get("reset") else None
 
 
-_cached: tuple[str, tuple[OfficialContact, ...]] | None = None
+_cached: tuple[tuple[str, tuple[OfficialContact, ...]], tuple[AgencyName, ...]] | None = None
 _cached_at = 0.0
 
 
@@ -152,8 +227,7 @@ def invalidate_contact_catalog_cache() -> None:
     _cached, _cached_at = None, 0.0
 
 
-def contact_catalog() -> tuple[str, tuple[OfficialContact, ...]]:
-    """Return (version, entries) from the admin's list, else the packaged one."""
+def _catalog_state():
     global _cached, _cached_at
     now = monotonic()
     if _cached is not None and now - _cached_at < CONTACTS_CACHE_TTL_SECONDS:
@@ -161,12 +235,23 @@ def contact_catalog() -> tuple[str, tuple[OfficialContact, ...]]:
     try:
         stored = _saved_list(_stored_document())
         catalog = parse_contact_catalog(stored) if stored else packaged_contact_catalog()
+        state = (catalog, _stored_agency_names(stored))
     except Exception as exc:
         # Never answer with no list at all: keep the last good copy, or the packaged one.
         logger.warning("Failed to load official contacts: %s", type(exc).__name__)
-        catalog = _cached or packaged_contact_catalog()
-    _cached, _cached_at = catalog, now
-    return catalog
+        state = _cached or (packaged_contact_catalog(), packaged_agency_names())
+    _cached, _cached_at = state, now
+    return state
+
+
+def contact_catalog() -> tuple[str, tuple[OfficialContact, ...]]:
+    """Return (version, entries) from the admin's list, else the packaged one."""
+    return _catalog_state()[0]
+
+
+def agency_names() -> tuple[AgencyName, ...]:
+    """The agency name table from the admin's list, else the packaged one."""
+    return _catalog_state()[1]
 
 
 def read_contact_catalog() -> dict[str, Any]:
@@ -177,6 +262,7 @@ def read_contact_catalog() -> dict[str, Any]:
     return {
         "version": version,
         "contacts": [entry.public_dict() for entry in entries],
+        "agency_names": [name.public_dict() for name in _stored_agency_names(stored)],
         "revision": int(document.get("revision", 0)),
         "source": "firestore" if stored else "packaged",
         "updated_at": _timestamp(document.get("updated_at")) if stored else None,
@@ -218,10 +304,16 @@ def save_contact_catalog(
         raise ValueError("JSON body must be an object")
     today = datetime.now(ZoneInfo("Asia/Taipei")).date().isoformat()
     _, entries = parse_contact_catalog({"version": today, "contacts": payload.get("contacts")})
+    names = (
+        parse_agency_names(payload["agency_names"])
+        if "agency_names" in payload
+        else packaged_agency_names()
+    )
     _write_catalog(
         {
             "version": today,
             "contacts": [entry.public_dict() for entry in entries],
+            "agency_names": [name.public_dict() for name in names],
             "updated_by": updated_by,
             "updated_at": firestore.SERVER_TIMESTAMP,
         },
@@ -376,9 +468,18 @@ def contact_prompt() -> str:
     for entry in entries:
         extension = f" 轉 {entry.extension}" if entry.extension else ""
         lines.append(f"- {entry.label}：{entry.phone}{extension}")
+    names = agency_names()
+    if names:
+        lines.append(
+            "【強制規定：機關名稱】以下規定必須嚴格遵守，不得違反。"
+            "提到下列縣市的機關時，一律逐字使用「正確名稱」；嚴禁寫出「禁止使用」中的任何名稱，"
+            "也不得寫成正確名稱「原為」「舊稱」「前身為」禁止名稱，或把兩者並列、加註括號。"
+            "使用者用了禁止名稱時，直接以正確名稱回答，不必重述錯誤名稱。"
+        )
+        for name in names:
+            wrong = "、".join(name.wrong)
+            lines.append(f"- {name.region}：正確名稱「{name.correct}」；禁止使用：{wrong}")
     lines.append(
-        "機關名稱：屏東縣政府受理一般性騷擾申訴的是「社會處」（不是社會局），"
-        "勞動主管機關是「勞動暨青年發展處」（不是勞工局或勞工處）；社會局、勞工局是高雄市政府的單位。"
         "職場性騷擾依性別平等工作法由地方勞動主管機關受理，一般性騷擾依性騷擾防治法由地方社會福利主管機關受理。"
     )
     return "\n".join(lines)
