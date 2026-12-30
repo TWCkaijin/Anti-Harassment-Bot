@@ -110,6 +110,22 @@ function replyAnswersFrom(replyContext: ReplyContext | undefined, text: string) 
   return answer ? [{ question, answer }] : [];
 }
 
+/** Message spans stay as offsets into the stored user message; summary spans are read
+ *  from the summary that was sent, since the summary may change before the dialog opens. */
+function splitMaskedSpans(spans: unknown, sentSummary: unknown) {
+  const message: { type: string; start: number; end: number }[] = [];
+  const summary = new Map<string, { type: string; value: string }>();
+  const chars = typeof sentSummary === "string" ? Array.from(sentSummary) : [];
+  for (const item of Array.isArray(spans) ? spans : []) {
+    if (!item || typeof item.type !== "string" || !Number.isSafeInteger(item.start) || !Number.isSafeInteger(item.end) || item.start < 0 || item.end <= item.start) continue;
+    if (item.field === "summary") {
+      const value = item.end <= chars.length ? chars.slice(item.start, item.end).join("") : "";
+      if (value) summary.set(`${item.type}\u0000${value}`, { type: item.type, value });
+    } else message.push({ type: item.type, start: item.start, end: item.end });
+  }
+  return { message, summary: [...summary.values()] };
+}
+
 export function useConversation(sessionId?: string, confirmPrivacyBeforeSending = false, responseLanguage: ResponseLanguage = "zh-TW") {
   // Read at send time, so switching the interface language applies to the next message.
   const responseLanguageRef = useRef(responseLanguage);
@@ -590,13 +606,15 @@ export function useConversation(sessionId?: string, confirmPrivacyBeforeSending 
           metrics.finish("success");
           return true;
         }
+        const maskedSpans = splitMaskedSpans(response.masked_pii, (request.case_context as { summary?: unknown } | undefined)?.summary);
         commitAssistant({
           id: assistantId,
           role: "assistant",
           content: response.reply,
           timestamp: assistantTimestamp,
           anonymized: response.anonymized,
-          maskedPii: Array.isArray(response.masked_pii) ? response.masked_pii.filter(item => item && typeof item.type === "string" && Number.isSafeInteger(item.start) && Number.isSafeInteger(item.end) && item.start >= 0 && item.end > item.start).map(({ type, start, end }) => ({ type, start, end })) : undefined,
+          maskedPii: maskedSpans.message.length ? maskedSpans.message : undefined,
+          ...(maskedSpans.summary.length ? { localMaskedPii: maskedSpans.summary } : {}),
           maskedPiiTypes: Array.isArray(response.masked_pii_types) ? response.masked_pii_types.filter(kind => typeof kind === "string") : undefined,
           ragUsed: response.rag_used,
           suggestedReplies: response.suggested_replies,

@@ -1,10 +1,11 @@
 """Optional local NER for person names (second layer next to the regex rules).
 
 Runs the CKIP ``albert-tiny-chinese-ner`` weights with plain numpy, so the service needs no
-torch or onnxruntime. The weights are GPL-3.0 and are never stored in this repository: at
-startup they are downloaded from the author's Hugging Face repository at a pinned revision,
-checked against a SHA-256, and cached under ``NAME_NER_CACHE_DIR`` (default: the system
-temporary directory, which is the writable location on Firebase Functions).
+torch or onnxruntime. The weights are GPL-3.0 and are never stored in this repository. The
+first time an instance needs them they are downloaded from the project's private model bucket
+(``gs://<project>-models/name-ner/<revision>/``, filled by ``scripts/upload_name_ner_model.py``
+with the licence alongside), checked against a SHA-256, and cached under ``NAME_NER_CACHE_DIR``
+(default: the system temporary directory, the writable location on Firebase Functions).
 
 Environment:
 - The admin setting ``enable_name_ner`` decides whether NER runs; if the model cannot be
@@ -12,6 +13,7 @@ Environment:
 - ``NAME_NER_ENABLED=1``  default for callers that pass no setting (local development only).
 - ``NAME_NER_MODEL_DIR``  use an existing directory holding ``pytorch_model.bin``,
   ``config.json`` and ``vocab.txt`` instead of downloading (offline or local development).
+- ``NAME_NER_BUCKET``     read the files from another bucket (default ``<project>-models``).
 """
 
 import hashlib
@@ -32,10 +34,10 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 REVISION = "bcb519856ca93a666b1e48a9daef3f88c9b572a0"
-_SOURCE = f"https://huggingface.co/ckiplab/albert-tiny-chinese-ner/resolve/{REVISION}/"
+_PREFIX_IN_BUCKET = f"name-ner/{REVISION}/"
 _FILES = {
     "pytorch_model.bin": "03f6e38f92ada4b59b88ae9122a50a0c98b85f07722ff1234048928e55ed10d3",
-    "config.json": None,
+    "config.json": "4828a80f3c7eb67514f3d9c76ed2544149bad4e498f6b74e4978b48a542b5b5b",
     "vocab.txt": "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c",
 }
 _PERSON_IDS = (14, 32, 50, 68)  # B, I, E, S of PERSON
@@ -126,23 +128,35 @@ def _intact(path: Path, checksum: str | None) -> bool:
     return path.is_file() and (checksum is None or _sha256(path) == checksum)
 
 
-def _download(directory: Path) -> None:
-    import httpx
+def _bucket_name() -> str:
+    configured = os.environ.get("NAME_NER_BUCKET", "").strip()
+    if configured:
+        return configured
+    from rag_core.core.project import model_bucket, project_id
 
+    return model_bucket(project_id())
+
+
+def _bucket():
+    # Separate so the test suite can stay offline.
+    from google.cloud import storage
+
+    return storage.Client().bucket(_bucket_name())
+
+
+def _download(directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + _DOWNLOAD_DEADLINE_SECONDS
+    bucket = _bucket()
     for name, checksum in _FILES.items():
         target = directory / name
         if _intact(target, checksum):
             continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise NameNerUnavailable("downloading the NER weights took too long")
         partial = directory / f".{name}.part"
-        with httpx.stream("GET", _SOURCE + name, follow_redirects=True, timeout=20) as response:
-            response.raise_for_status()
-            with partial.open("wb") as handle:
-                for block in response.iter_bytes():
-                    if time.monotonic() > deadline:
-                        raise NameNerUnavailable("downloading the NER weights took too long")
-                    handle.write(block)
+        bucket.blob(_PREFIX_IN_BUCKET + name).download_to_filename(str(partial), timeout=remaining)
         if checksum and _sha256(partial) != checksum:
             partial.unlink(missing_ok=True)
             raise NameNerUnavailable(f"{name} did not match its pinned SHA-256")

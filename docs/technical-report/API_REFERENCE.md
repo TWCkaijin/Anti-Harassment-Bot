@@ -53,7 +53,7 @@ curl --no-buffer http://127.0.0.1:5000/v1/chat/ \
 | `reasoning` | v4 供應商標記為公開摘要的內容；原始推理文字不發布 | 與已驗證答案區分，僅頁面暫存，不儲存或匯出 |
 | `delta` | `{"text":"新增的回覆文字"}` | 將文字附加到同一則 AI 訊息 |
 | `guidance` | 累積快照，可含 `interaction_mode`、`clarifying_questions`、`suggested_replies`；陣列最後一項可能尚未生成完畢 | 以整份快照更新問題與選項預覽，不附加重複文字；等 `done` 後才可點選 |
-| `done` | 完整聊天回覆：`reply`、`session_id`、`anonymized`、`masked_pii_types`（本輪被遮罩的識別資訊類型）、`masked_pii`（`[{type, start, end}]`，本輪訊息中被遮罩內容的位置，以 Unicode 字元計；不含原值，前端自行從本機訊息擷取）、`rag_used`、`emotion`、`emotion_color`、`suggested_replies`、`action_buttons`、`interaction_mode`、`clarifying_questions`；開發模式可另含 `debug_tool_calls` | 以驗證後的 `reply` 定稿，套用 metadata，結束串流 |
+| `done` | 完整聊天回覆：`reply`、`session_id`、`anonymized`、`masked_pii_types`（本輪被遮罩的識別資訊類型）、`masked_pii`（`[{type, field, start, end}]`，本輪訊息（`field: "message"`）或情境摘要（`field: "summary"`）中被遮罩內容的位置，以 Unicode 字元計；不含原值，前端自行從本機送出的文字擷取）、`rag_used`、`emotion`、`emotion_color`、`suggested_replies`、`action_buttons`、`interaction_mode`、`clarifying_questions`；開發模式可另含 `debug_tool_calls` | 以驗證後的 `reply` 定稿，套用 metadata，結束串流 |
 | `error` | `code`、`detail`、`retryable`、`status`；依錯誤可另含 `error_id`，非 production 的開發模式可另含 `debug_message` | 顯示錯誤並結束串流，不顯示未完成的選單 |
 
 `progress.phase` 包含 `anonymizing`（啟用對應文字遮罩階段時）、`preparing`（準備請求與必要事實）、`waiting_model`（送出模型請求）、`retrieving`（實際呼叫資料檢索）、`generating`（已收到回覆文字）、`guidance`（已收到引導資料）、`validating`（檢查回覆結構與可用的引用欄位）。只有實際執行的階段才會出現；沒有檢索就不顯示檢索提示，未收到新事件就維持目前狀態。首段回覆或引導內容優先送出，接著才補上對應狀態，不為進度提示延遲首字。`elapsed_ms` 是階段發生時間，並非完成比例或剩餘時間；不包含瀏覽器到伺服器的網路時間。
@@ -170,7 +170,7 @@ clarify 送出的使用者訊息會將問題以淡色顯示在泡泡上方，答
 | `GET /config` | 僅管理端取得完整設定、revision 與契約版本 |
 | `PUT /config`、`POST /config/seed`、`POST /config/reset` | 使用 `If-Match` 比對 revision |
 | `/scenario-scripts` | 列表與版本化 Skills 操作 |
-| `/official-contacts` | 官方電話表：GET 讀取；PUT `{"contacts":[...]}` 儲存整份表；DELETE 還原內建 `contacts.json`。PUT／DELETE 需 `If-Match` 整數 revision，過期回 409 `contacts_conflict`，格式錯誤回 422 |
+| `/official-contacts` | 官方電話表：GET 讀取；PUT `{"contacts":[...],"agency_names":[{"region","wrong":[...],"correct"}]}` 儲存整份表與機關名稱對照（省略 `agency_names` 時沿用內建對照）；DELETE 還原內建 `contacts.json`。PUT／DELETE 需 `If-Match` 整數 revision，過期回 409 `contacts_conflict`，格式錯誤回 422 |
 | `POST /test-jobs` | 診斷請求包裝為 `request`、`overrides` 等 payload；回 202 與 job ID |
 | `GET /test-jobs/{id}` | 輪詢建立者 session 的工作狀態；完成後取得診斷結果 |
 | `POST /test-jobs/{id}/cancel`、`POST /jobs/{id}/retry` | 取消或明確重試；結果不確定時需重複費用確認 |

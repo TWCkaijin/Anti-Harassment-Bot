@@ -37,10 +37,15 @@ repository does not vendor them.
 | License | GPL-3.0 (model card `license: gpl-3.0`, checked 2026-11-24) |
 | Used by | (1) Admin "本機遮罩驗證" page (`admin/frontend/src/masking-lab/`). (2) The backend name-masking layer (`shared/python/rag_core/core/name_ner.py`), used only when the admin setting `enable_name_ner` is on. |
 
-**Backend use.** `name_ner.py` downloads `pytorch_model.bin`, `config.json` and `vocab.txt` from the
-author's Hugging Face repository at the pinned revision when the service starts, verifies SHA-256,
-keeps them in the instance's temporary directory, and runs them with numpy. Nothing is stored in
-Git or in the deployment package, and the weights are not modified.
+**Backend use.** `scripts/upload_name_ner_model.py` copies `pytorch_model.bin`, `config.json` and
+`vocab.txt` at the pinned revision from the author's Hugging Face repository into the project's
+private bucket `gs://<project>-models/name-ner/<revision>/`, after checking each SHA-256. The
+copy is unmodified and is stored with the GPL-3.0 text (`LICENSE`), a notice naming the author,
+source and checksums (`NOTICE.md`), and the author's model card (`MODEL_CARD.md`). The bucket is
+private; only the four Functions service accounts can read it. The first time an instance needs
+the model, `name_ner.py` downloads it from that bucket, verifies SHA-256 again, keeps it in the
+instance's temporary directory, and runs it with numpy. Nothing is stored in Git or in the
+deployment package.
 
 **The weights are not in this repository.** `admin/frontend/scripts/prepare_tiny_ner.py` downloads
 the pinned revision from Hugging Face, checks its SHA-256, and converts it to ONNX in the local,

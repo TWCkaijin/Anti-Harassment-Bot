@@ -45,11 +45,9 @@ interface ChatAreaProps {
 function maskedValues(messages: ConversationMessage[]) {
   const found = new Map<string, { type: string; value: string }>();
   messages.forEach((message, index) => {
-    if (message.role === "user" && !message.superseded) {
-      message.localMaskedPii?.forEach(item => found.set(`${item.type}\u0000${item.value}`, item));
-      return;
-    }
-    if (!message.anonymized || message.superseded || !message.maskedPii?.length) return;
+    if (message.superseded) return;
+    message.localMaskedPii?.forEach(item => found.set(`${item.type}\u0000${item.value}`, item));
+    if (message.role === "user" || !message.anonymized || !message.maskedPii?.length) return;
     const sent = messages.slice(0, index).reverse().find(item => item.role === "user");
     if (!sent) return;
     const chars = Array.from(sent.content);
@@ -129,7 +127,12 @@ export default function ChatArea({
   const maskedItems = maskedValues(messages);
   const maskedCount = messages.filter(message => !message.superseded && ((message.role === "user" && message.localMaskedPii?.length) || (message.role === "assistant" && message.anonymized))).length;
   const maskedPii = maskedCount > 0
-    ? { count: maskedCount, kinds: [...new Set(maskedItems.map(item => item.type))], items: maskedItems }
+    // Kinds also come from the server's list, so a masked value that can no longer be read
+    // back (a reload drops the originals) is still named by its kind.
+    ? { count: maskedCount, items: maskedItems, kinds: [...new Set([
+      ...maskedItems.map(item => item.type),
+      ...messages.flatMap(message => message.role === "assistant" && message.anonymized && !message.superseded ? message.maskedPiiTypes ?? [] : []),
+    ])] }
     : undefined;
   const summaryMessageId = [...messages].reverse().find(message => message.role === "assistant" && !message.superseded && !message.isError && !message.isCancelled)?.id;
   const latestMessage = messages.at(-1);

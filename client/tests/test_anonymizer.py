@@ -3,6 +3,7 @@
 """
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -247,3 +248,67 @@ def test_a_forked_worker_is_not_blocked_by_a_lock_held_at_fork_time(monkeypatch)
     release.set()
     thread.join()
     assert status is not None and os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
+
+
+class _FakeBucket:
+    """Holds objects by name, like the model bucket, and records what was read."""
+
+    def __init__(self, objects):
+        self.objects, self.read = objects, []
+
+    def blob(self, name):
+        bucket = self
+
+        class Blob:
+            def download_to_filename(self, filename, timeout=None):
+                bucket.read.append(name)
+                Path(filename).write_bytes(bucket.objects[name])
+
+        return Blob()
+
+
+def _pinned(monkeypatch, name_ner, contents):
+    import hashlib
+
+    files = {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()}
+    monkeypatch.setattr(name_ner, "_FILES", files)
+    return files
+
+
+def test_weights_come_from_the_project_model_bucket(monkeypatch, tmp_path):
+    from rag_core.core import name_ner
+
+    contents = {"pytorch_model.bin": b"w", "config.json": b"{}", "vocab.txt": b"[PAD]"}
+    _pinned(monkeypatch, name_ner, contents)
+    prefix = f"name-ner/{name_ner.REVISION}/"
+    bucket = _FakeBucket({prefix + name: data for name, data in contents.items()})
+    monkeypatch.setattr(name_ner, "_bucket", lambda: bucket)
+    name_ner._download(tmp_path)
+    assert sorted(bucket.read) == sorted(prefix + name for name in contents)
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == contents
+    # A second instance start with an intact cache reads nothing.
+    name_ner._download(tmp_path)
+    assert len(bucket.read) == len(contents)
+
+
+def test_a_bucket_copy_that_fails_its_checksum_is_refused(monkeypatch, tmp_path):
+    from rag_core.core import name_ner
+
+    _pinned(monkeypatch, name_ner, {"pytorch_model.bin": b"expected"})
+    prefix = f"name-ner/{name_ner.REVISION}/"
+    monkeypatch.setattr(
+        name_ner, "_bucket", lambda: _FakeBucket({prefix + "pytorch_model.bin": b"tampered"})
+    )
+    with pytest.raises(name_ner.NameNerUnavailable, match="SHA-256"):
+        name_ner._download(tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_model_bucket_defaults_to_the_project_and_can_be_overridden(monkeypatch):
+    from rag_core.core import name_ner
+    from rag_core.core.project import project_id
+
+    monkeypatch.delenv("NAME_NER_BUCKET", raising=False)
+    assert name_ner._bucket_name() == f"{project_id()}-models"
+    monkeypatch.setenv("NAME_NER_BUCKET", "other-models")
+    assert name_ner._bucket_name() == "other-models"

@@ -160,6 +160,37 @@ class Provisioner:
             )
             print(json.dumps({"bucket": name, "applied": self.apply}))
 
+    def models(self):
+        """Private bucket for model files; the four Functions accounts may only read it."""
+        buckets = self.run(["storage", "buckets", "list"], read=True)
+        names = {bucket.get("name", "") for bucket in buckets}
+        name = f"{self.project}-models"
+        url = f"gs://{name}"
+        if name not in names and url not in names:
+            self.run(
+                [
+                    "storage",
+                    "buckets",
+                    "create",
+                    url,
+                    f"--location={REGION}",
+                    "--uniform-bucket-level-access",
+                    "--public-access-prevention",
+                ]
+            )
+        for identity in ["rag-client-dev", "rag-client-prod", "rag-admin-dev", "rag-admin-prod"]:
+            self.run(
+                [
+                    "storage",
+                    "buckets",
+                    "add-iam-policy-binding",
+                    url,
+                    f"--member=serviceAccount:{self.sa(identity)}",
+                    "--role=roles/storage.objectViewer",
+                ]
+            )
+        print(json.dumps({"bucket": name, "applied": self.apply}))
+
     def tasks(self):
         self.run(
             [
@@ -264,7 +295,7 @@ def main():
     parser.add_argument("--project", default=project_id())
     parser.add_argument(
         "--phase",
-        choices=["databases", "identities", "storage", "tasks", "secrets", "all"],
+        choices=["databases", "identities", "storage", "models", "tasks", "secrets", "all"],
         default="all",
     )
     parser.add_argument("--apply", action="store_true")
@@ -274,6 +305,7 @@ def main():
         "databases": provision.databases,
         "identities": provision.identities,
         "storage": provision.storage,
+        "models": provision.models,
         "tasks": provision.tasks,
         "secrets": provision.model_secrets,
     }

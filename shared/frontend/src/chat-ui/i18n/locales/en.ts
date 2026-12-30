@@ -153,6 +153,8 @@ const en = {
   caseSummaryMasked: "Masked personal information",
   caseSummaryMaskedNote: "These were replaced with placeholders before sending, so the AI never saw them. The originals are shown only on this page and never saved.",
   caseSummaryMaskedMessages: (count: number) => `${count} message${count === 1 ? "" : "s"} contained masked information`,
+  caseSummaryMaskedKindsOnly: "These kinds were masked, but their originals are not kept on this page:",
+  caseSummaryMaskedUnknown: "The masked text in these messages is not kept on this page, so it can't be shown.",
   piiKind_taiwan_mobile: "Mobile number",
   piiKind_taiwan_phone: "Phone number",
   piiKind_email: "Email",

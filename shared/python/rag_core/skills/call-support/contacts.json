@@ -81,5 +81,9 @@
       "source_url": "https://eeweb.mol.gov.tw/front/202",
       "checked_at": "2026-11-20"
     }
+  ],
+  "agency_names": [
+    {"region": "屏東縣", "wrong": ["社會局"], "correct": "社會處"},
+    {"region": "屏東縣", "wrong": ["勞工局", "勞工處"], "correct": "勞動暨青年發展處"}
   ]
 }

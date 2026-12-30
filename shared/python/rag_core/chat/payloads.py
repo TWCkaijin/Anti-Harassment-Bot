@@ -124,12 +124,21 @@ def masked_pii_types(
 
 
 def masked_pii(req_obj: ChatRequest | None, was_anonymized: bool, ner: bool = False) -> list[dict]:
-    """Where this turn's message was masked: type and code-point span, no values."""
-    if not was_anonymized or req_obj is None or not req_obj.message:
+    """Where this turn's message and summary were masked: type, field and span, no values.
+
+    Spans count code points in the text the browser sent, so it can show the
+    masked values from its own copy.
+    """
+    if not was_anonymized or req_obj is None:
         return []
+    texts = [("message", req_obj.message)]
+    if req_obj.case_context is not None:
+        texts.append(("summary", getattr(req_obj.case_context, "summary", "") or ""))
     return [
-        {"type": kind, "start": start, "end": end}
-        for kind, start, end in mask_spans(req_obj.message, ner=ner)
+        {"type": kind, "field": field, "start": start, "end": end}
+        for field, text in texts
+        if isinstance(text, str) and text
+        for kind, start, end in mask_spans(text, ner=ner)
     ]
 
 

@@ -837,20 +837,66 @@ def _source_bound_contacts(
     return text, supported_ids, unsupported
 
 
-# Pingtung County names its offices 處; 社會局 and 勞工局 are Kaohsiung's, and the
-# model keeps mixing them up.
-_PINGTUNG_AGENCY = re.compile(r"(屏東(?:縣政府|縣府|縣)?(?:的)?)(社會局|勞工局|勞工處)")
-_PINGTUNG_AGENCY_NAMES = {
-    "社會局": "社會處",
-    "勞工局": "勞動暨青年發展處",
-    "勞工處": "勞動暨青年發展處",
-}
+# Office names: the prompt asks for the right name, and this rewrite enforces it.
+# The table comes from the admin's catalogue (official_contacts.agency_names).
+_RENAME_CUE = r"(?:原為?|舊稱|舊名|前身為?|改制前為?|即|又稱|亦稱)"
+_NEGATION_CUE = re.compile(r"(?:不是|而非|並非|非|原為?|舊稱|舊名|前身為?)[ \t「『]*$")
 
 
-def _correct_agency_names(claim):
-    return _PINGTUNG_AGENCY.subn(
-        lambda match: match.group(1) + _PINGTUNG_AGENCY_NAMES[match.group(2)], claim
-    )
+def _correct_agency_names(claim, names):
+    """Rename wrong offices after their region, e.g. 屏東縣政府社會局 to 社會處.
+
+    An aside that pairs the right name with a wrong one, such as
+    「勞動暨青年發展處（屏東縣勞工局）」 or 「社會處（原屏東縣社會局）」, is removed:
+    renaming it would read 「社會處（原社會處）」. A name the reply says it is not
+    (「不是屏東縣社會局」) is left alone.
+    """
+    from rag_core.core.official_contacts import region_core
+
+    count = 0
+    for name in names:
+        region = rf"{re.escape(region_core(name.region))}(?:縣政府|市政府|縣府|市府|縣|市)?(?:的)?"
+        wrong = "|".join(sorted(map(re.escape, name.wrong), key=len, reverse=True))
+        aside = rf"[ \t]*[（(][ \t]*(?:{_RENAME_CUE}[ \t]*)?"
+        # With the region the aside is unambiguous; without it, only right after the
+        # correct name, so 「社會處（社會局）」 goes but other uses of 社會局 stay.
+        claim, removed = re.subn(rf"{aside}(?:{region})(?:{wrong})[ \t]*[）)]", "", claim)
+        count += removed
+        claim, removed = re.subn(
+            rf"({re.escape(name.correct)}){aside}(?:{wrong})[ \t]*[）)]", r"\1", claim
+        )
+        count += removed
+        text = claim
+
+        def fix(match, text=text, correct=name.correct):
+            nonlocal count
+            if _NEGATION_CUE.search(text[: match.start()]):
+                return match.group()
+            count += 1
+            return match.group("region") + correct
+
+        claim = re.sub(rf"(?P<region>{region})(?:{wrong})", fix, claim)
+    return claim, count
+
+
+# Source IDs belong in source_ids. In the reply they read as internal paths.
+_GENERIC_SOURCE_ID = r"rag_[a-z_]+/[A-Za-z0-9](?:[A-Za-z0-9_\-]|\.(?=[A-Za-z0-9]))*"
+_SOURCE_LABEL = r"(?:資料來源|來源|出處|source)\s*(?:ID)?\s*[:：]?\s*"
+
+
+def _strip_inline_source_ids(text, source_ids=()):
+    """Remove source IDs the model wrote into the reply, with their brackets."""
+    known = sorted({re.escape(identifier) for identifier in source_ids if identifier}, key=len)
+    # Not part of a URL or a longer path.
+    one = rf"`?(?<![A-Za-z0-9_/.:\-])(?:{'|'.join([*reversed(known), _GENERIC_SOURCE_ID])})(?![A-Za-z0-9_/])`?"
+    ids = rf"{one}(?:\s*[、,，;；]\s*{one})*"
+    if not re.search(one, text):
+        return text
+    text = re.sub(rf"[ \t]*[（(\[【][ \t]*(?:{_SOURCE_LABEL})?{ids}[ \t]*[）)\]】]", "", text)
+    text = re.sub(rf"[ \t]*{_SOURCE_LABEL}{ids}", "", text)
+    text = re.sub(ids, "", text)
+    text = re.sub(r"[（(\[【][ \t]*[）)\]】]", "", text)
+    return _tidy_dropped_clauses(text)
 
 
 def _tidy_dropped_clauses(text):
@@ -1059,6 +1105,7 @@ def check_answer_units(
     trusted_action_urls=None,
     approved_phones=(),
     contacts=(),
+    agency_names=None,
 ) -> list[dict]:
     """Validate cited precision without rewriting the surrounding conversation.
 
@@ -1072,6 +1119,10 @@ def check_answer_units(
     canonical answer when its caller confirms there is no case context. That
     answer is emitted once across streamed units; other checks retain text.
     """
+    if agency_names is None:
+        from rag_core.core.official_contacts import agency_names as stored_agency_names
+
+        agency_names = stored_agency_names()
     by_id = {source["doc_id"]: source for source in sources}
     content_by_id = {doc["source"]["doc_id"]: doc["content"] for doc in documents or []}
     remedy_urls = curated_remedy_urls(sources, content_by_id)
@@ -1146,7 +1197,7 @@ def check_answer_units(
         unsupported_article = False
         dropped_notices = []
         reviewed_workplace_32_1 = _reviewed_workplace_32_1(selected)
-        section_text = section.text
+        section_text = _strip_inline_source_ids(section.text, by_id)
         if trusted_action_urls is not None:
             section_text, link_ids, unverified_link = _source_bound_answer_urls(
                 section_text, selected, trusted_action_urls, remedy_urls
@@ -1183,7 +1234,7 @@ def check_answer_units(
                         }
                     )
                 continue
-            claim, renamed = _correct_agency_names(claim)
+            claim, renamed = _correct_agency_names(claim, agency_names)
             if renamed and diagnostics is not None:
                 diagnostics.setdefault("rewrites", []).append(
                     {"section": getattr(section, "kind", "answer"), "reasons": ["agency_name"]}

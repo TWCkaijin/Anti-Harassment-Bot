@@ -118,9 +118,16 @@ export interface OfficialContact {
   source_url: string;
   checked_at: string;
 }
+/** A local office's correct name and the names chat replies must not use after its region. */
+export interface AgencyName {
+  region: string;
+  wrong: string[];
+  correct: string;
+}
 export interface OfficialContactCatalog {
   version: string;
   contacts: OfficialContact[];
+  agency_names?: AgencyName[];
   revision: number;
   source: "firestore" | "packaged";
   updated_at?: string | null;
@@ -128,8 +135,9 @@ export interface OfficialContactCatalog {
 }
 /** The checked phone list the chat may quote; a stale revision is refused with 409. */
 export function getOfficialContacts(csrfToken?: string): Promise<OfficialContactCatalog> { return adminFetch("/official-contacts", {}, csrfToken); }
-export function saveOfficialContacts(csrfToken: string, contacts: OfficialContact[], revision: number): Promise<OfficialContactCatalog> {
-  return adminFetch("/official-contacts", { method: "PUT", headers: { "If-Match": String(revision) }, body: JSON.stringify({ contacts }) }, csrfToken);
+export function saveOfficialContacts(csrfToken: string, contacts: OfficialContact[], revision: number, agencyNames?: AgencyName[]): Promise<OfficialContactCatalog> {
+  const body = agencyNames ? { contacts, agency_names: agencyNames } : { contacts };
+  return adminFetch("/official-contacts", { method: "PUT", headers: { "If-Match": String(revision) }, body: JSON.stringify(body) }, csrfToken);
 }
 export function resetOfficialContacts(csrfToken: string, revision: number): Promise<OfficialContactCatalog> {
   return adminFetch("/official-contacts", { method: "DELETE", headers: { "If-Match": String(revision) } }, csrfToken);

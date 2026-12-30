@@ -28,6 +28,9 @@ export default function CaseSummary({ context, onSave, onStartEdit, onClose, can
   // Server kinds are rule ids with translations; browser kinds are already readable labels.
   const kindLabel = (kind: string) => (t as unknown as Record<string, string>)[`piiKind_${kind}`] ?? (/^[a-z0-9_]+$/.test(kind) ? t.piiKindOther : kind);
   const oversized = (draft ?? summary).summary.length > MAX_SUMMARY_LENGTH;
+  // Values read back on this device, then any masked kind whose original is no longer here.
+  const items = maskedPii?.items ?? [];
+  const unreadKinds = (maskedPii?.kinds ?? []).filter(kind => !items.some(item => item.type === kind));
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -77,14 +80,19 @@ export default function CaseSummary({ context, onSave, onStartEdit, onClose, can
         {maskedPii && <section aria-labelledby={`${titleId}-masked`} className="mt-4 rounded-xl border border-secondary/20 bg-secondary-fixed/30 p-4 text-sm text-on-surface">
           <h3 id={`${titleId}-masked`} className="flex items-center gap-1.5 font-medium"><MaterialIcon icon="shield_with_heart" size={18} />{t.caseSummaryMasked}</h3>
           <p className="mt-1 text-xs leading-relaxed text-on-surface/70">{t.caseSummaryMaskedNote}</p>
-          {maskedPii.items && maskedPii.items.length > 0 ? <ul className="mt-2 space-y-1.5">
-            {maskedPii.items.map(item => <li key={`${item.type}:${item.value}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface/80 px-3 py-2">
+          {items.length > 0 && <ul className="mt-2 space-y-1.5">
+            {items.map(item => <li key={`${item.type}:${item.value}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface/80 px-3 py-2">
               <span className="break-all font-mono text-sm">{item.value}</span>
               <span className="shrink-0 rounded-full bg-secondary-fixed/60 px-2.5 py-0.5 text-xs text-on-surface/80">{kindLabel(item.type)}</span>
             </li>)}
-          </ul> : maskedPii.kinds.length > 0 && <ul className="mt-2 flex flex-wrap gap-1.5">
-            {maskedPii.kinds.map(kind => <li key={kind} className="rounded-full bg-surface/80 px-2.5 py-1 text-xs">{kindLabel(kind)}</li>)}
           </ul>}
+          {unreadKinds.length > 0 && <>
+            <p className="mt-2 text-xs leading-relaxed text-on-surface/70">{t.caseSummaryMaskedKindsOnly}</p>
+            <ul className="mt-1.5 flex flex-wrap gap-1.5">
+              {unreadKinds.map(kind => <li key={kind} className="rounded-full bg-surface/80 px-2.5 py-1 text-xs">{kindLabel(kind)}</li>)}
+            </ul>
+          </>}
+          {items.length === 0 && unreadKinds.length === 0 && <p className="mt-2 text-xs leading-relaxed text-on-surface/70">{t.caseSummaryMaskedUnknown}</p>}
           <p className="mt-2 text-xs text-on-surface/60">{t.caseSummaryMaskedMessages(maskedPii.count)}</p>
         </section>}
         <button type="button" onClick={() => { onStartEdit?.(); setDraft(summary); }} className="mt-4 min-h-11 self-end rounded-xl border border-outline/20 px-4 text-sm text-primary">{t.caseSummaryEdit}</button>

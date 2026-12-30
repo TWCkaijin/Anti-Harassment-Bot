@@ -94,7 +94,7 @@ const tabs: Array<{ id: AdminTab; label: string; icon: string }> = [
   { id: "system", label: "系統設定", icon: "tune" },
   { id: "prompts", label: "Prompt 設定", icon: "edit_note" },
   { id: "skills", label: "Skills 設定", icon: "account_tree" },
-  { id: "contacts", label: "官方電話", icon: "call" },
+  { id: "contacts", label: "政府官方資料", icon: "account_balance" },
   { id: "test", label: "本次診斷測試", icon: "science" },
   { id: "batch", label: "批次預測", icon: "description" },
   ...(maskingLabEnabled ? [{ id: "masking" as const, label: "本機遮罩驗證", icon: "fact_check" }] : []),
@@ -430,7 +430,7 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
               {activeTab === "skills"
                 ? "目前環境 Skills"
                 : activeTab === "contacts"
-                  ? "目前環境官方電話表"
+                  ? "目前環境政府官方資料"
                 : activeTab === "masking"
                   ? "本機合成案例驗證\n手動載入模型"
                   : activeTab === "batch"
