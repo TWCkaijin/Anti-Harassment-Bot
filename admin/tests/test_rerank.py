@@ -144,9 +144,13 @@ def test_provider_sort_merges_reasoning_and_auto_omits_it():
     rerank.apply_provider_sort(payload, config(openrouter_provider_sort="latency"))
     assert payload["extra_body"] == {
         "reasoning": {"effort": "low"},
-        "provider": {"require_parameters": True, "sort": "latency"},
+        "provider": {"require_parameters": True, "ignore": ["siliconflow"], "sort": "latency"},
     }
-    assert rerank.apply_provider_sort({}, config()) == {}
+    # Every chat request must require parameters and skip the ignored providers,
+    # with or without a JSON schema.
+    assert rerank.apply_provider_sort({}, config()) == {
+        "extra_body": {"provider": {"require_parameters": True, "ignore": ["siliconflow"]}}
+    }
 
 
 @pytest.mark.parametrize(

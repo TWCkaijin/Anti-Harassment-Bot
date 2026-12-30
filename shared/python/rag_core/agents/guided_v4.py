@@ -72,7 +72,12 @@ from rag_core.core.chat_response import (
 )
 from rag_core.core.chat_response import action_key as _action_key
 from rag_core.core.clarification_tokens import sign_clarification, validate_clarification_answer
-from rag_core.core.official_contacts import contact_catalog, official_contact_reply
+from rag_core.core.logger import get_logger
+from rag_core.core.official_contacts import (
+    contact_catalog,
+    contact_prompt,
+    official_contact_reply,
+)
 from rag_core.core.runtime_config import get_runtime_config
 from rag_core.core.scenario_scripts import (
     ScenarioScript,
@@ -87,6 +92,28 @@ from rag_core.core.streaming_reply import MAX_STREAM_RESPONSE_LENGTH, StreamRepl
 from rag_core.core.streaming_units import AnswerUnitJSONDecoder
 from rag_core.rag.base import RAGUnavailableError
 from rag_core.rag.rerank import apply_provider_sort, retrieve_with_rerank
+
+logger = get_logger(__name__)
+
+_UNKNOWN_ANSWER = re.compile(
+    r"(?:我)?(?:也)?(?:不確定|不知道|不清楚|不記得|沒有(?:任何)?(?:線索|印象)|暫不提供|不想說|不方便說)"
+    r"[^?？]{0,40}"
+)
+
+# Reply defects that a second model call usually avoids. Contract violations
+# such as citing a source outside the retrieval are not retried.
+_RETRYABLE_REASONS = frozenset(
+    {"schema_validation", "json_structure", "plan_wrapper", "output_limit"}
+)
+
+# Whitespace in a row that no valid reply contains; the reply is abandoned
+# (and asked for again) instead of streaming blanks for a minute or more.
+MAX_BLANK_RUN = 2000
+_BLANK_CHARACTERS = " \t\r\n\u200b\u200c\u200d\u2060\ufeff"
+
+# Without an administrator-set limit, a reply that starts repeating itself would
+# run until the provider's own cap (over 100k tokens, several minutes).
+DEFAULT_MAX_TOKENS = 8192
 
 # A local validation error must not immediately turn an upstream generation into
 # "cancelled". Stop publishing and receive its ending, with bounded time/bytes.
@@ -372,8 +399,7 @@ def model_request_options(
         "top_p": config.top_p,
         "response_format": provider_response_format(config.openrouter_model, response_format),
     }
-    if config.max_tokens > 0:
-        options["max_tokens"] = config.max_tokens
+    options["max_tokens"] = config.max_tokens if config.max_tokens > 0 else DEFAULT_MAX_TOKENS
     if config.reasoning_effort != "none":
         options["extra_body"] = {
             "reasoning": {"effort": config.reasoning_effort, "exclude": hide_reasoning}
@@ -756,6 +782,13 @@ async def run_guided_v4(
         if clarification_answer.get("status") == "provided":
             user_texts.extend(value if isinstance(value, list) else [value])
     evidence_texts = [context.summary, *user_texts]
+    # After the person says they do not know or will not say, asking again only
+    # repeats the question (seen in testing: the same four questions, verbatim).
+    # Answer with the facts at hand instead, keeping the unknowns conditional.
+    clarify = pipeline.get("auto_clarify", True) and not (
+        (clarification_data and clarification_data["status"] in {"unknown", "declined"})
+        or (history and _UNKNOWN_ANSWER.fullmatch(user_message.strip()))
+    )
 
     if output_contract == "applicable_laws_v1":
         return await _run_applicable_laws_v4(
@@ -839,6 +872,7 @@ async def run_guided_v4(
                 seen_reasons=seen_reasons,
                 trusted_action_urls=trusted_action_urls,
                 approved_phones=approved_phones,
+                contacts=contacts,
                 allow_canonical_public_law=(
                     not context.summary.strip()
                     and not history
@@ -885,6 +919,30 @@ async def run_guided_v4(
         return understanding
 
     async def complete(messages, *, first):
+        """Ask the model again once when a malformed reply reached nobody.
+
+        The provider sometimes returns JSON that ignores the schema (a field nested
+        in the wrong object, a duplicated retrieval type) or repeats itself until
+        the output limit. Retrying is safe only while no answer text was shown.
+        """
+        nonlocal understood
+        try:
+            return await complete_once(messages, first=first)
+        except (AgentContractError, ModelOutputLimitError) as exc:
+            reason = getattr(exc, "reason_code", None) or "output_limit"
+            if checked_units or metrics.get("model_retries") or reason not in _RETRYABLE_REASONS:
+                raise
+            metrics["model_retries"] = 1
+            logger.warning(
+                "v4 %s reply rejected (%s); asking the model again",
+                "understanding" if first else "answer",
+                reason,
+            )
+            if first:
+                understood = None
+            return await complete_once(messages, first=first)
+
+    async def complete_once(messages, *, first):
         nonlocal summary_updates_blocked
         await progress("waiting_model")
         request_messages = list(messages)
@@ -893,7 +951,7 @@ async def run_guided_v4(
             # without changing the original request or inventing another turn.
             request_messages.insert(-1, {"role": "system", "content": V4_FINAL_STAGE_INSTRUCTION})
         response_format = V4_PLAN_FORMAT if first else _final_response_format(sources)
-        if first and not pipeline.get("auto_clarify", True):
+        if first and not clarify:
             response_format = deepcopy(V4_PLAN_FORMAT)
             branches = response_format["json_schema"]["schema"]["properties"]["plan"]["anyOf"]
             branches[:] = [
@@ -934,6 +992,7 @@ async def run_guided_v4(
                 finish_reason = None
                 validation_error = None
                 content_length = 0
+                blank_run = 0
                 try:
                     async with asyncio.timeout(None) as drain_timeout:
                         async for chunk in stream:
@@ -955,6 +1014,17 @@ async def run_guided_v4(
                                 if text and not isinstance(text, str):
                                     raise AgentContractError("Invalid provider text")
                                 content_length += len(text or "")
+                                if text:
+                                    stripped = text.rstrip(_BLANK_CHARACTERS)
+                                    blank_run = (
+                                        blank_run + len(text)
+                                        if not stripped
+                                        else len(text) - len(stripped)
+                                    )
+                                    if blank_run > MAX_BLANK_RUN:
+                                        # Constrained decoding sometimes emits
+                                        # whitespace until the output limit.
+                                        raise ModelOutputLimitError
                                 if validation_error is None:
                                     await emit_reasoning(delta, stage)
                                     try:
@@ -1038,7 +1108,7 @@ async def run_guided_v4(
                 else FinalEnvelope.model_validate(raw, strict=True, context=validation_context)
             )
             if first and isinstance(answer, ClarificationPlan):
-                if not pipeline.get("auto_clarify", True):
+                if not clarify:
                     raise AgentContractError("Clarification route is disabled")
                 while pending:
                     await publish_unit(_discard_direct_user_citation(pending.pop(0), diagnostics))
@@ -1059,6 +1129,19 @@ async def run_guided_v4(
             exc.stage = stage
             raise
         except (StreamReplyError, ValidationError, ValueError) as exc:
+            if isinstance(exc, StreamReplyError):
+                # The decoder's messages are fixed strings, never model text.
+                logger.warning("v4 %s JSON rejected: %s", stage, exc)
+            if isinstance(exc, ValidationError):
+                # Field paths and error types only: never the model's text.
+                logger.warning(
+                    "v4 %s schema rejected: %s",
+                    stage,
+                    "; ".join(
+                        f"{'.'.join(str(part) for part in error['loc'])}:{error['type']}"
+                        for error in exc.errors()[:8]
+                    ),
+                )
             reason = (
                 "plan_wrapper"
                 if isinstance(exc, StreamReplyError) and "wrapper" in str(exc)
@@ -1173,9 +1256,8 @@ async def run_guided_v4(
         if pipeline.get("enable_skills", True)
         else ((), ())
     )
-    approved_phones = frozenset(
-        re.sub(r"\D", "", contact.phone) for contact in contact_catalog()[1]
-    )
+    contacts = contact_catalog()[1]
+    approved_phones = frozenset(re.sub(r"\D", "", contact.phone) for contact in contacts)
     actions = [
         action
         for action in available_actions(scripts)
@@ -1193,6 +1275,7 @@ async def run_guided_v4(
             + "\n本次服務日期（Asia/Taipei）："
             + datetime.now(ZoneInfo("Asia/Taipei")).date().isoformat(),
         },
+        {"role": "system", "content": contact_prompt()},
     ]
     if scripts or listed_scripts:
         messages.append({"role": "system", "content": format_skill_prompt(scripts, listed_scripts)})
@@ -1203,7 +1286,7 @@ async def run_guided_v4(
                 {
                     "request_policy": {
                         "rag_enabled": rag_enabled,
-                        "auto_clarify": pipeline.get("auto_clarify", True),
+                        "auto_clarify": clarify,
                         "update_summary": pipeline.get("extract_facts", True),
                         "model_selection_mode": pipeline.get("model_selection_mode", True),
                     }
@@ -1323,11 +1406,7 @@ async def run_guided_v4(
         else None
     )
     question = None
-    if (
-        answer.question
-        and pipeline.get("auto_clarify", True)
-        and not plan.understanding.immediate_safety
-    ):
+    if answer.question and clarify and not plan.understanding.immediate_safety:
         question = {
             "question_id": "conversation." + secrets.token_hex(12),
             **answer.question.model_dump(),

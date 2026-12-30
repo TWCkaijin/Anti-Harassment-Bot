@@ -28,10 +28,16 @@ class RerankResult:
     selection_reasons: dict = field(default_factory=dict)
 
 
+# Providers left out of chat routing. SiliconFlow advertised structured output but
+# kept running past the output cap and returning malformed JSON in the retests.
+IGNORED_CHAT_PROVIDERS = ("siliconflow",)
+
+
 def apply_provider_sort(options, config):
-    """Require schema-capable routing and preserve reasoning/provider preferences."""
-    if options.get("response_format", {}).get("type") == "json_schema":
-        options.setdefault("extra_body", {}).setdefault("provider", {})["require_parameters"] = True
+    """Route only to providers that honour every parameter, minus the ignored ones."""
+    provider = options.setdefault("extra_body", {}).setdefault("provider", {})
+    provider["require_parameters"] = True
+    provider["ignore"] = list(IGNORED_CHAT_PROVIDERS)
     if config.openrouter_provider_sort != "auto":
         extra = options.setdefault("extra_body", {})
         extra.setdefault("provider", {})["sort"] = config.openrouter_provider_sort

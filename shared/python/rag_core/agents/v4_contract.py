@@ -85,9 +85,9 @@ class RetrievalRequest(StrictModel):
     @field_validator("data_types")
     @classmethod
     def distinct_types(cls, values):
-        if len(set(values)) != len(values):
-            raise ValueError("Retrieval types must be distinct")
-        return values
+        # A repeated type asks for nothing new; failing the whole reply for it
+        # showed the person a server error.
+        return list(dict.fromkeys(values))
 
 
 class PredictionPlan(StrictModel):
@@ -367,7 +367,7 @@ V4_ANSWER_UNIT_INSTRUCTION = """answer_units依序組成完整自然回覆；每
 
 
 V4_INSTRUCTION = f"""以下是v4的輸出契約與資料界線，配合前述共同服務原則。理解完整語意，不以『如果』、引號或單一關鍵詞固定分流。精確保留人物關係、行為階段、使用者更正與不願提供的資訊。
-只輸出指定JSON。理解與依據摘要是可核對的中繼資料，不是法源，也不是要求你揭露內部思考。不得生成或重建私密chain-of-thought。understanding.evidence只能逐字摘录user訊息或目前對話摘要；區分個人、第三人稱、假設與一般資訊。
+只輸出指定JSON，使用單行緊湊格式：不縮排、不換行、鍵值之間不加空白。理解與依據摘要是可核對的中繼資料，不是法源，也不是要求你揭露內部思考。不得生成或重建私密chain-of-thought。understanding.evidence只能逐字摘录user訊息或目前對話摘要；區分個人、第三人稱、假設與一般資訊。
 conversation_summary是目前對話的權威摘要。使用者編輯的摘要優先於舊歷史，不得从舊歷史恢復已刪除或更正的資訊。summary_update只整理本輪user文字和目前摘要，evidence逐字引用它們。summary每行必須直接摘錄evidence中的原文，可加[個人陳述]、[第三人稱情境]、[假設情境]、[引述]或[本輪需求]標籤，不能加入推論或法律結論。user來源的既有摘要須保留，新增資料另行附加；沒有可支持的變更就null。拒答不反覆追問。
 understanding.intent：詢問法律規定、罰則、適用哪部法、責任或權利用legal_direction；申訴、檢舉、調查、救濟管道或流程用procedure；期限或時效用deadline；即使是一般資訊或第三人稱也照此分類。support只用於情緒支持、致謝或閒聊，other用於非上述需求。
 第一階段根物件只有plan欄位，以下第一階段欄位全部放在plan內，先輸出understanding。資訊足以提供本輪所需方向，或只能在保留未知／拒答條件下說明一般資訊時，法律、期限、程序或複雜判斷使用requires_synthesis=true、answer_units=[]，並提出明確retrieval.query及data_types；關閉RAG則retrieval=null。簡單支持或閒聊可requires_synthesis=false、retrieval=null並直接產生完整自然answer_units，不強制三段或固定標題。第一階段尚未檢索文件，每個answer_unit的source_ids必須為[]；不得填user、assistant、摘要或自行命名的來源。使用者原文依據只放understanding.evidence／summary_update.evidence。sufficient表示是否足夠回答本輪需求，不是證据已證明案件成立。immediate_safety只在語意顯示目前確有立即安全需求時為true，第三人稱假設或引用他人話語不自動等於使用者身處危險。

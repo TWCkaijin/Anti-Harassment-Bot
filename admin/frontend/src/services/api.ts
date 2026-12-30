@@ -109,3 +109,28 @@ async function verifySkillsRevision(csrfToken: string, revision?: number) {
   const latest = await getScenarioSkills(csrfToken, true);
   if (revision !== undefined && latest.revision !== revision) throw new ApiError(409, "Skills 已更新", "伺服器 Skills 已變更，請重新載入後再儲存；你的草稿仍保留。");
 }
+
+export interface OfficialContact {
+  label: string;
+  aliases: string[];
+  phone: string;
+  extension: string | null;
+  source_url: string;
+  checked_at: string;
+}
+export interface OfficialContactCatalog {
+  version: string;
+  contacts: OfficialContact[];
+  revision: number;
+  source: "firestore" | "packaged";
+  updated_at?: string | null;
+  updated_by?: string | null;
+}
+/** The checked phone list the chat may quote; a stale revision is refused with 409. */
+export function getOfficialContacts(csrfToken?: string): Promise<OfficialContactCatalog> { return adminFetch("/official-contacts", {}, csrfToken); }
+export function saveOfficialContacts(csrfToken: string, contacts: OfficialContact[], revision: number): Promise<OfficialContactCatalog> {
+  return adminFetch("/official-contacts", { method: "PUT", headers: { "If-Match": String(revision) }, body: JSON.stringify({ contacts }) }, csrfToken);
+}
+export function resetOfficialContacts(csrfToken: string, revision: number): Promise<OfficialContactCatalog> {
+  return adminFetch("/official-contacts", { method: "DELETE", headers: { "If-Match": String(revision) } }, csrfToken);
+}

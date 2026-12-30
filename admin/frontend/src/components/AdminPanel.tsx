@@ -26,6 +26,7 @@ const maskingLabEnabled = import.meta.env.MODE === "preview" || import.meta.env.
 const MaskingValidation = maskingLabEnabled ? lazy(() => import("../masking-lab/ValidationPage")) : null;
 import PromptSettings, { type PromptSection } from "./PromptSettings";
 import SkillsSettings from "./SkillsSettings";
+import OfficialContactsSettings from "./OfficialContactsSettings";
 import SystemSettings from "./SystemSettings";
 import { DEFAULT_PIPELINE } from "@rag/shared/pipeline";
 
@@ -35,7 +36,7 @@ interface AdminPanelProps {
   unlocked?: boolean;
 }
 
-type AdminTab = "system" | "prompts" | "skills" | "test" | "batch" | "masking" | "rerank" | "corpus";
+type AdminTab = "system" | "prompts" | "skills" | "contacts" | "test" | "batch" | "masking" | "rerank" | "corpus";
 
 
 const emptyPromptSections = Object.fromEntries(PROMPT_SECTION_FIELDS.map(([key]) => [key, ""]));
@@ -93,6 +94,7 @@ const tabs: Array<{ id: AdminTab; label: string; icon: string }> = [
   { id: "system", label: "系統設定", icon: "tune" },
   { id: "prompts", label: "Prompt 設定", icon: "edit_note" },
   { id: "skills", label: "Skills 設定", icon: "account_tree" },
+  { id: "contacts", label: "官方電話", icon: "call" },
   { id: "test", label: "本次診斷測試", icon: "science" },
   { id: "batch", label: "批次預測", icon: "description" },
   ...(maskingLabEnabled ? [{ id: "masking" as const, label: "本機遮罩驗證", icon: "fact_check" }] : []),
@@ -107,6 +109,7 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
   const settingsScrollRef = useRef<HTMLDivElement>(null);
   const [rerankVisited, setRerankVisited] = useState(() => window.location.hash === "#rerank");
   const [corpusVisited, setCorpusVisited] = useState(false);
+  const [contactsVisited, setContactsVisited] = useState(false);
   const [testVisited, setTestVisited] = useState(false);
   const [config, setConfig] = useState<RuntimeConfig>(emptyConfig);
   const [lastLoadedConfig, setLastLoadedConfig] = useState<RuntimeConfig | null>(null);
@@ -372,7 +375,7 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
               }
             >
               {[
-                { title: "設定", items: tabs.filter(t => ["system", "prompts", "skills"].includes(t.id)) },
+                { title: "設定", items: tabs.filter(t => ["system", "prompts", "skills", "contacts"].includes(t.id)) },
                 { title: "驗證及測試", items: tabs.filter(t => ["test", "batch", "masking", "rerank"].includes(t.id)) },
                 { title: "資料管理", items: tabs.filter(t => t.id === "corpus") },
               ].map((group, index) => (
@@ -405,6 +408,7 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
                           if (tab.id === "test") setTestVisited(true);
                           if (tab.id === "masking") setMaskingVisited(true);
                           if (tab.id === "corpus") setCorpusVisited(true);
+                          if (tab.id === "contacts") setContactsVisited(true);
                         }}
                         aria-current={activeTab === tab.id ? "page" : undefined}
                         className={`flex shrink-0 items-center gap-2 rounded-lg px-2 py-2 text-left text-xs font-semibold sm:w-full sm:px-3 sm:py-2.5 sm:text-sm ${
@@ -425,6 +429,8 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
             <div className="mt-auto hidden whitespace-pre-line border-t border-outline/10 pt-3 text-xs leading-5 text-on-surface/50 sm:block">
               {activeTab === "skills"
                 ? "目前環境 Skills"
+                : activeTab === "contacts"
+                  ? "目前環境官方電話表"
                 : activeTab === "masking"
                   ? "本機合成案例驗證\n手動載入模型"
                   : activeTab === "batch"
@@ -446,6 +452,11 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
               <p className="text-sm text-on-surface/60">
                 {isLoading ? "正在讀取目前環境資料…" : "尚未取得目前環境設定，請重新載入。"}
               </p>
+            )}
+            {contactsVisited && (
+              <div hidden={activeTab !== "contacts"}>
+                <OfficialContactsSettings csrfToken={verifiedCsrf} />
+              </div>
             )}
             {corpusVisited && (
               <div hidden={activeTab !== "corpus"}>
@@ -512,6 +523,7 @@ export default function AdminPanel({ session, onLogout, unlocked = true }: Admin
 
         {!isLoading &&
           activeTab !== "corpus" &&
+          activeTab !== "contacts" &&
           activeTab !== "test" &&
           activeTab !== "batch" &&
           activeTab !== "masking" &&

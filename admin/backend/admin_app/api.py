@@ -18,6 +18,12 @@ from rag_core.core.agent_errors import (
     ChatTestContractMismatchError,
 )
 from rag_core.core.logger import get_logger
+from rag_core.core.official_contacts import (
+    ContactsRevisionConflict,
+    read_contact_catalog,
+    reset_contact_catalog,
+    save_contact_catalog,
+)
 from rag_core.core.privacy_claims import is_local_privacy_reply
 from rag_core.core.runtime_config import (
     ConfigConflictError,
@@ -74,6 +80,8 @@ def _admin_operation(operation: str, failure: str):
                 return jsonify({"code": "config_conflict", "detail": str(exc)}), 409
             except ScenarioRevisionConflict as exc:
                 return jsonify({"code": "skills_conflict", "detail": str(exc)}), 409
+            except ContactsRevisionConflict as exc:
+                return jsonify({"code": "contacts_conflict", "detail": str(exc)}), 409
             except ValueError as exc:
                 return jsonify({"code": "invalid_request", "detail": str(exc)}), 422
             except Exception as exc:
@@ -504,6 +512,44 @@ def put_scenario_script(script_id: str):
     )
     response.headers["X-Skills-Revision"] = str(get_scenario_revision())
     return response
+
+
+def _contacts_response(catalog):
+    response = jsonify(catalog)
+    response.set_etag(str(catalog["revision"]))
+    return response
+
+
+@admin_bp.route("/official-contacts", methods=["GET"])
+@_admin_operation("read_official_contacts", "Failed to load official contacts")
+def get_official_contacts():
+    _, error = _require_admin()
+    if error:
+        return error
+    return _contacts_response(read_contact_catalog())
+
+
+@admin_bp.route("/official-contacts", methods=["PUT"])
+@_admin_operation("save_official_contacts", "Failed to save official contacts")
+def put_official_contacts():
+    identity, error = _require_admin()
+    if error:
+        return error
+    revision = _expected_revision(skills=True)
+    payload = request.get_json(silent=True)
+    return _contacts_response(
+        save_contact_catalog(payload, identity or "admin", expected_revision=revision)
+    )
+
+
+@admin_bp.route("/official-contacts", methods=["DELETE"])
+@_admin_operation("reset_official_contacts", "Failed to reset official contacts")
+def delete_official_contacts():
+    _, error = _require_admin()
+    if error:
+        return error
+    revision = _expected_revision(skills=True)
+    return _contacts_response(reset_contact_catalog(expected_revision=revision))
 
 
 @admin_bp.route("/scenario-scripts/<script_id>", methods=["DELETE"])

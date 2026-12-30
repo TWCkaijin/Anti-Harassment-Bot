@@ -110,7 +110,7 @@ Collection mapping 由後端固定，不接受任意 database／collection／doc
 
 Prompt Sections 儲存在同一份 Firestore document 的 `agent_prompt_sections` map。未設定的 section 只會使用程式碼內建的預設內容；不會再讀取 Firebase Remote Config、GitHub Actions Variables 或整份 legacy prompt。
 
-`max_tokens` 設為 `0` 時，後端不會把 token 上限傳給 OpenRouter；其他正整數則會成為單次模型回覆的上限。`development_mode` 僅建議在 `app_dev` 開啟：它會在可重試的模型或 schema 錯誤中，額外回傳伺服器診斷字串給前端；當 `ENVIRONMENT=production` 時，後端會強制將它關閉。
+`max_tokens` 設為 `0` 時，後端使用預設上限 8192（避免模型重複輸出時一路跑到供應商自己的上限、拖上數分鐘）；其他正整數則會成為單次模型回覆的上限。`development_mode` 僅建議在 `app_dev` 開啟：它會在可重試的模型或 schema 錯誤中，額外回傳伺服器診斷字串給前端；當 `ENVIRONMENT=production` 時，後端會強制將它關閉。
 
 `maintenance_message` 有內容時會啟用維護模式，聊天 API 回傳 `503`、`code: "maintenance"`，並顯示該訊息。要恢復服務，請在管理面板「系統設定 → 維護模式」清空維護訊息，再按「儲存變更」。只清空表單但尚未儲存不會改變線上狀態；不需要重置其他 runtime 設定。
 
@@ -170,6 +170,7 @@ clarify 送出的使用者訊息會將問題以淡色顯示在泡泡上方，答
 | `GET /config` | 僅管理端取得完整設定、revision 與契約版本 |
 | `PUT /config`、`POST /config/seed`、`POST /config/reset` | 使用 `If-Match` 比對 revision |
 | `/scenario-scripts` | 列表與版本化 Skills 操作 |
+| `/official-contacts` | 官方電話表：GET 讀取；PUT `{"contacts":[...]}` 儲存整份表；DELETE 還原內建 `contacts.json`。PUT／DELETE 需 `If-Match` 整數 revision，過期回 409 `contacts_conflict`，格式錯誤回 422 |
 | `POST /test-jobs` | 診斷請求包裝為 `request`、`overrides` 等 payload；回 202 與 job ID |
 | `GET /test-jobs/{id}` | 輪詢建立者 session 的工作狀態；完成後取得診斷結果 |
 | `POST /test-jobs/{id}/cancel`、`POST /jobs/{id}/retry` | 取消或明確重試；結果不確定時需重複費用確認 |
